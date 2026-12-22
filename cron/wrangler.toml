@@ -1,0 +1,7 @@
+name = "devlake-instabox-daily-trigger"
+main = "cloudflare-worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+# 02:00 UTC daily = 08:00 AM Asia/Dhaka
+crons = ["0 2 * * *"]

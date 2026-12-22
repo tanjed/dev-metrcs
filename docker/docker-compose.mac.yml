@@ -1,0 +1,48 @@
+# macOS override for Apache DevLake. Enable in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker/docker-compose.mac.yml
+#   DEVLAKE_DATA_DIR=<repo>/data
+# Binds MySQL/API/UIs to 127.0.0.1, persists data under DEVLAKE_DATA_DIR, Basic Auth on Config UI.
+# `!override` needs Docker Compose v2.24.4+.
+
+services:
+  mysql:
+    ports: !override
+      - "127.0.0.1:3306:3306"
+    volumes: !override
+      - ${DEVLAKE_DATA_DIR:-/data/devlake}/mysql:/var/lib/mysql
+    command:
+      - "--character-set-server=utf8mb4"
+      - "--collation-server=utf8mb4_bin"
+      - "--skip-log-bin"
+
+  grafana:
+    ports: !override
+      - "127.0.0.1:3002:3000"
+    volumes: !override
+      - ${DEVLAKE_DATA_DIR:-/data/devlake}/grafana:/var/lib/grafana
+    environment:
+      GF_SERVER_ROOT_URL: "${GRAFANA_ROOT_URL:-http://localhost:4000/grafana}"
+
+  devlake:
+    ports: !override
+      - "127.0.0.1:8080:8080"
+
+  config-ui:
+    ports: !override
+      - "127.0.0.1:4000:4000"
+    environment:
+      ADMIN_USER: ${DEVLAKE_ADMIN_USER:-admin}
+      ADMIN_PASS: ${DEVLAKE_ADMIN_PASS:?Set DEVLAKE_ADMIN_PASS in .env}
+
+  n8n:
+    ports: !override
+      - "127.0.0.1:5678:5678"
+    volumes: !override
+      - ${DEVLAKE_DATA_DIR:-/data/devlake}/n8n-data:/home/node/.n8n
+      - ./skills/pr-analyzer:/data/ai/skill:ro
+      - ./config:/data/ai/config:ro
+      - ./n8n/prompts:/data/ai/prompts:ro
+
+  # authproxy: host networking + amd64-only image. Off by default; start with `--profile auth`.
+  authproxy:
+    profiles: ["auth"]

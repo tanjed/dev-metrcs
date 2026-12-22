@@ -1,0 +1,87 @@
+# Single source of truth for thresholds, proxy rules, bot filters,
+# and human PR review comment quality tiers.
+# Loaded dynamically by scripts/report_and_post.py AND referenced by skills/pr-analyzer/SKILL.md.
+
+thresholds:
+  oversized_raw_lines: 1000         # Flag PRs with raw (additions + deletions) >= 1000
+  stale_pr_business_days: 4         # Open non-draft PRs older than N business days
+  min_comments_for_score: 3         # Minimum graded comments before computing weighted quality index
+  max_prs_in_detail_card: 20        # Cap per-card bullet lists to keep Teams cards clean
+
+# Optional regex to exclude bots/system accounts from developer & reviewer tables
+bot_author_regex: "(?i)(bot|pipeline|azure-pipelines|dependabot|renovate|microsoft\\.visualstudio|project collection build service)"
+
+# Post-Merge Rework & Hotfix Proxy
+# NOTE: Direct Git rollback counts are intentionally OUT OF SCOPE because production
+# rollbacks often occur at the AWS snapshot layer outside Git history.
+# These signals are PROXY indicators only, unless an explicit PR label is applied.
+post_merge_rework:
+  history_lookback_days: 45         # Look back across prior cycles to link repeat branches
+  same_branch_max_gap_days: 30      # Ignore coincidental branch reuse older than N days
+  exclude_repeats_from_throughput: true
+  exclude_hotfixes_from_throughput: true
+  exclude_repeats_from_oversized_flag: true
+  explicit_rollback_labels:
+    - "post-rollback"
+    - "rollback"
+    - "aws-rollback"
+  ignored_long_lived_branches:
+    - "main"
+    - "master"
+    - "develop"
+    - "dev"
+    - "staging"
+    - "qa"
+    - "uat"
+    - "release/*"
+    - "epic/*"
+  hotfix_patterns:
+    branch_globs:
+      - "hotfix/*"
+      - "fix/prod-*"
+      - "emergency/*"
+      - "rollback/*"
+    title_regex: "(?i)\\b(hotfix|prod[-_\\s]?fix|emergency[-_\\s]?fix|rollback[-_\\s]?fix|urgent[-_\\s]?fix)\\b"
+
+# Review comment quality tiers (discrete rubric - avoids fuzzy 1-10 LLM scores)
+review_quality_tiers:
+  L0:
+    key: "L0_rubber_stamp"
+    label: "Rubber Stamp / Noise"
+    criteria: "Contentless approval or filler comment ('LGTM', '+1', 'ok', 'looks good', 'approved', emoji only) with zero evidence of technical inspection."
+    weight: 0
+    actionable: false
+  L1:
+    key: "L1_nit"
+    label: "Nitpick / Style"
+    criteria: "Formatting, typos, minor naming preferences, import order, or rules that a linter/formatter should enforce automatically."
+    weight: 1
+    actionable: true
+  L2:
+    key: "L2_clarification"
+    label: "Clarification / Question"
+    criteria: "Legitimate question on intent, requirement ambiguity, business rule confirmation, or request for missing PR description/context."
+    weight: 2
+    actionable: false
+  L3:
+    key: "L3_tactical"
+    label: "Tactical / Code Quality"
+    criteria: "Concrete suggestion improving readability, modularity, error handling, edge-case coverage, observability, or missing unit/integration tests."
+    weight: 3
+    actionable: true
+  L4:
+    key: "L4_critical"
+    label: "Critical / Architecture / Security"
+    criteria: "Identifies a real bug, race condition, data integrity issue, transaction flaw, performance bottleneck (e.g., N+1 query), memory leak, or security/auth gap."
+    weight: 5
+    actionable: true
+
+tags:
+  - correctness
+  - security
+  - performance
+  - tests
+  - architecture
+  - maintainability
+  - style
+  - context

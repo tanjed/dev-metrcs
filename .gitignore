@@ -1,0 +1,18 @@
+# secrets
+.env
+config/pipeline.env
+
+# local runtime data
+data/
+logs/
+state/
+reports/
+
+# python
+venv/
+__pycache__/
+*.pyc
+
+.DS_Store
+
+.superpowers/
