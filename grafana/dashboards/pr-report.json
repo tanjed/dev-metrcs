@@ -581,7 +581,7 @@
    "gridPos": {
     "x": 0,
     "y": 12,
-    "w": 12,
+    "w": 24,
     "h": 9
    },
    "targets": [
@@ -679,89 +679,10 @@
    }
   },
   {
-   "id": 10,
-   "type": "barchart",
-   "title": "Review comments given, per reviewer",
-   "description": "Comments written on other people's PRs in the range (own PRs, bot and system comments excluded). Votes are not counted here.",
-   "datasource": {
-    "type": "mysql",
-    "uid": "pr-mysql"
-   },
-   "gridPos": {
-    "x": 12,
-    "y": 12,
-    "w": 12,
-    "h": 9
-   },
-   "targets": [
-    {
-     "datasource": {
-      "type": "mysql",
-      "uid": "pr-mysql"
-     },
-     "editorMode": "code",
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT c.author AS Reviewer, COUNT(*) AS Comments FROM pr_comment c JOIN pr p ON p.pr_id=c.pr_id WHERE $__timeFilter(c.created_at) AND c.author <> p.author GROUP BY c.author ORDER BY Comments DESC LIMIT 15",
-     "refId": "A"
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "fillOpacity": 100,
-      "lineWidth": 0,
-      "gradientMode": "none",
-      "axisPlacement": "auto",
-      "barAlignment": 0
-     },
-     "color": {
-      "mode": "fixed",
-      "fixedColor": "#257de0"
-     },
-     "decimals": 0
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "Comments"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "#257de0"
-        }
-       }
-      ]
-     }
-    ]
-   },
-   "options": {
-    "orientation": "horizontal",
-    "stacking": "none",
-    "showValue": "auto",
-    "barWidth": 0.7,
-    "groupWidth": 0.8,
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom",
-     "showLegend": false
-    },
-    "tooltip": {
-     "mode": "multi",
-     "sort": "none"
-    },
-    "xTickLabelRotation": 0
-   }
-  },
-  {
    "id": 11,
    "type": "table",
    "title": "Per developer",
-   "description": "One row per developer active in the range. Opened/Merged and review time use the time range; Open now and In progress are current. Click a header to sort.",
+   "description": "One row per developer active in the range. Opened/Merged and review time use the time range; Open now and In progress are current. PRs reviewed = distinct PRs by other people that the developer commented on in the range (an approval with no comment is not counted). Click a header to sort.",
    "datasource": {
     "type": "mysql",
     "uid": "pr-mysql"
@@ -781,7 +702,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT d.dev AS Developer, COALESCE(o.opened,0) AS Opened, COALESCE(m.merged,0) AS Merged, COALESCE(op.open_now,0) AS `Open now`, m.avg_files AS `Avg files per merged PR`, r.avg_h AS `Avg hours to first review`, COALESCE(t.done,0) AS `Tickets done`, COALESCE(t.doing,0) AS `Tickets in progress`\nFROM (SELECT author AS dev FROM pr UNION SELECT assignee FROM work_item WHERE assignee IS NOT NULL) d\nLEFT JOIN (SELECT author, COUNT(*) AS opened FROM pr WHERE $__timeFilter(created_at) GROUP BY author) o ON o.author=d.dev\nLEFT JOIN (SELECT author, COUNT(*) AS merged, ROUND(AVG(files_changed),0) AS avg_files FROM pr WHERE status='MERGED' AND $__timeFilter(merged_at) GROUP BY author) m ON m.author=d.dev\nLEFT JOIN (SELECT author, COUNT(*) AS open_now FROM pr WHERE status='OPEN' AND is_draft=0 AND created_at >= UTC_TIMESTAMP() - INTERVAL 45 DAY GROUP BY author) op ON op.author=d.dev\nLEFT JOIN (SELECT author, ROUND(AVG(TIMESTAMPDIFF(MINUTE,created_at,first_review_at))/60,1) AS avg_h FROM pr WHERE $__timeFilter(created_at) AND is_draft=0 AND first_review_at>=created_at GROUP BY author) r ON r.author=d.dev\nLEFT JOIN (SELECT assignee, SUM(state_category='DONE' AND closed_at BETWEEN $__timeFrom() AND $__timeTo()) AS done, SUM(state_category='DOING') AS doing FROM work_item WHERE assignee IS NOT NULL GROUP BY assignee) t ON t.assignee=d.dev\nWHERE COALESCE(o.opened,0)+COALESCE(m.merged,0)+COALESCE(op.open_now,0)+COALESCE(t.done,0)+COALESCE(t.doing,0) > 0\nORDER BY Merged DESC, Opened DESC",
+     "rawSql": "SELECT d.dev AS Developer, COALESCE(o.opened,0) AS Opened, COALESCE(m.merged,0) AS Merged, COALESCE(op.open_now,0) AS `Open now`, COALESCE(rv.reviewed,0) AS `PRs reviewed`, m.avg_files AS `Avg files per merged PR`, r.avg_h AS `Avg hours to first review`, COALESCE(t.done,0) AS `Tickets done`, COALESCE(t.doing,0) AS `Tickets in progress`\nFROM (SELECT dev FROM (SELECT author AS dev FROM pr UNION SELECT assignee FROM work_item UNION SELECT author FROM pr_comment) u WHERE dev IS NOT NULL AND dev <> '' AND NOT REGEXP_LIKE(dev, '(bot|pipeline|dependabot|renovate|microsoft.visualstudio|project collection build service)', 'i')) d\nLEFT JOIN (SELECT author, COUNT(*) AS opened FROM pr WHERE $__timeFilter(created_at) GROUP BY author) o ON o.author=d.dev\nLEFT JOIN (SELECT author, COUNT(*) AS merged, ROUND(AVG(files_changed),0) AS avg_files FROM pr WHERE status='MERGED' AND $__timeFilter(merged_at) GROUP BY author) m ON m.author=d.dev\nLEFT JOIN (SELECT author, COUNT(*) AS open_now FROM pr WHERE status='OPEN' AND is_draft=0 AND created_at >= UTC_TIMESTAMP() - INTERVAL 45 DAY GROUP BY author) op ON op.author=d.dev\nLEFT JOIN (SELECT author, ROUND(AVG(TIMESTAMPDIFF(MINUTE,created_at,first_review_at))/60,1) AS avg_h FROM pr WHERE $__timeFilter(created_at) AND is_draft=0 AND first_review_at>=created_at GROUP BY author) r ON r.author=d.dev\nLEFT JOIN (SELECT c.author, COUNT(DISTINCT c.pr_id) AS reviewed FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id WHERE $__timeFilter(c.created_at) AND c.author <> rp.author GROUP BY c.author) rv ON rv.author=d.dev\nLEFT JOIN (SELECT assignee, SUM(state_category='DONE' AND closed_at BETWEEN $__timeFrom() AND $__timeTo()) AS done, SUM(state_category='DOING') AS doing FROM work_item WHERE assignee IS NOT NULL GROUP BY assignee) t ON t.assignee=d.dev\nWHERE COALESCE(o.opened,0)+COALESCE(m.merged,0)+COALESCE(op.open_now,0)+COALESCE(t.done,0)+COALESCE(t.doing,0)+COALESCE(rv.reviewed,0) > 0\nORDER BY Merged DESC, Opened DESC",
      "refId": "A"
     }
    ],
