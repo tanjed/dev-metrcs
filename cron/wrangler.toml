@@ -1,4 +1,4 @@
-name = "devlake-instabox-daily-trigger"
+name = "pr-report-daily-trigger"
 main = "cloudflare-worker.js"
 compatibility_date = "2026-12-01"
 

@@ -35,12 +35,12 @@ function pack(groups, max) {
   return cards;
 }
 
-function buildCards({ metrics, totals, gateGaps, rework, flagged, narrative, aliasMap, grafanaUrl, windowLabel, maxBytes = 27000 }) {
+function buildCards({ metrics, totals, gateGaps, rework, flagged, tickets = [], narrative, aliasMap, grafanaUrl, windowLabel, maxBytes = 27000 }) {
   const un = unmasker(aliasMap);
-  const [M, T, G, R, F, N] = [metrics, totals, gateGaps, rework, flagged, narrative].map(un);
+  const [M, T, G, R, F, N, K] = [metrics, totals, gateGaps, rework, flagged, narrative, tickets].map(un);
   const title = tb(`PR Review Report — ${windowLabel}`, { size: 'Large', weight: 'Bolder' });
-  if (!M.length) {
-    const c = [wrap(card([title, tb('No PR activity in this window.')]))];
+  if (!M.length && !K.length) {
+    const c = [wrap(card([title, tb('No PR or ticket activity in this window.')]))];
     return { leads: c };
   }
   const gaps = new Map(G.map(g => [String(g.pr_key), g.note]));
@@ -52,7 +52,10 @@ function buildCards({ metrics, totals, gateGaps, rework, flagged, narrative, ali
       `${x.L0 || 0}/${(x.L1 || 0) + (x.L2 || 0)}/${(x.L3 || 0) + (x.L4 || 0)}/${x.UNCLASSIFIED || 0}`, t.low_sample ? 'N/A — low sample' : t.weighted_index];
   });
   const groups = [[title, tb(N.executive_summary || ''), ...(N.caveats || []).map(c => tb(`⚠ ${c}`, { size: 'Small' }))]];
-  groups.push(...tablePieces('Developer Metrics', ['Developer', 'Merged', 'Open (Draft/Stale)', 'Aband.', '1k+ LOC', 'Repeat', 'Hotfix', 'Pick-up P50', 'Reviews (PRs/Cmts/Share)', 'Mix L0/L1-2/L3-4/Unc', 'Quality'], devRows, maxBytes));
+  groups.push(...tablePieces('Developer Metrics', ['Developer', 'Merged', 'Open (Draft/Stale)', 'Aband.', '30+ files', 'Repeat', 'Hotfix', 'Pick-up P50', 'Reviews (PRs/Cmts/Share)', 'Mix L0/L1-2/L3-4/Unc', 'Quality'], devRows, maxBytes));
+  if (K.length) groups.push(...tablePieces('Ticket Throughput (Azure Boards; in progress / not started are live at report time)',
+    ['Developer', 'Done', 'Bugs', 'Points', 'Avg cycle (days)', 'In progress', 'Not started', 'Done w/o merged PR', 'Open w/ merged PR'],
+    K.map(k => [k.dev, k.tickets_done, k.bugs_done, k.points_done, k.avg_cycle_days, k.in_progress, k.not_started, k.done_without_merged_pr, k.open_with_merged_pr]), maxBytes));
   if (F.length) groups.push(...tablePieces('Flagged PRs', ['Type', 'PR', 'Author', 'Detail'], F.map(f => [f.flag, f.pr_key, f.author, f.detail]), maxBytes));
   if (R.length) groups.push(...tablePieces('Post-Merge Rework & Hotfix Proxy (not confirmed rollbacks)', ['PR', 'Signal', 'Branch', 'Root', 'Author', 'Gap (days)', 'Note'],
     R.map(r => [r.pr_key, r.signal_type, r.branch, r.root_pr_key, r.author, r.days_since_prev_merge, gaps.get(String(r.pr_key)) || '']), maxBytes));

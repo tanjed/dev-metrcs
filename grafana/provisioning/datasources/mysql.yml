@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: PR data
+    uid: pr-mysql
+    type: mysql
+    access: proxy
+    url: mysql:3306
+    user: grafana_ro
+    isDefault: true
+    jsonData:
+      database: lake
+      maxOpenConns: 5
+      timezone: UTC
+    secureJsonData:
+      password: ${GRAFANA_DB_PASSWORD}

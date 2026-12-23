@@ -8,7 +8,7 @@
 - **Data Caveats:** ...
 
 ## 2. Developer Metrics Matrix
-| Developer | Merged (Feat) | Open (Draft/Stale) | Aband. | 1k+ Raw LOC | Repeat Branch | Hotfixes Exec. | Pick-up (P50) | Reviews (PRs / Cmts / Share) | Mix (L0/L1-2/L3-4/Unc) | Quality Idx |
+| Developer | Merged (Feat) | Open (Draft/Stale) | Aband. | 30+ Files | Repeat Branch | Hotfixes Exec. | Pick-up (P50) | Reviews (PRs / Cmts / Share) | Mix (L0/L1-2/L3-4/Unc) | Quality Idx |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 
 ## 3. Per-Developer Diagnostic Cards
@@ -18,7 +18,7 @@
 - **Rework / Hotfix Proxy Context:** ...
 - **1:1 Focus Question:** ...
 
-## 4. Flagged PR Register (1,000+ Raw LOC & Stale Active PRs)
+## 4. Flagged PR Register (30+ Changed Files & Stale Active PRs)
 | Type | Repo / PR | Author | Detail |
 | :--- | :--- | :--- | :--- |
 

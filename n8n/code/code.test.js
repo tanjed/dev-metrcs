@@ -60,9 +60,36 @@ test('cards: aliases are replaced by real names, none leak', () => {
 test('cards: empty window -> single no-activity card', () => {
   const { leads } = buildCards({ ...base(0), metrics: [], totals: {}, narrative: { executive_summary: '', developers: {}, caveats: [] } });
   assert.strictEqual(leads.length, 1);
-  assert.match(JSON.stringify(leads[0]), /No PR activity/);
+  assert.match(JSON.stringify(leads[0]), /No PR or ticket activity/);
 });
 test('wrap: message envelope with adaptive card attachment', () => {
   const w = wrap({ type: 'AdaptiveCard', body: [] });
   assert.strictEqual(w.attachments[0].contentType, 'application/vnd.microsoft.card.adaptive');
+});
+
+const tix = (dev, o = {}) => ({ dev, tickets_done: 3, bugs_done: 1, in_progress: 1, not_started: 2, points_done: 8, avg_cycle_days: 3.5, done_without_merged_pr: 1, open_with_merged_pr: 0, ...o });
+test('cards: ticket throughput table with real names, one row per developer', () => {
+  const { leads } = buildCards({ ...base(1), tickets: [tix('DEV_01'), tix('DEV_01', { tickets_done: 0, avg_cycle_days: null })] });
+  const all = JSON.stringify(leads);
+  assert.match(all, /Ticket Throughput/);
+  assert.ok(!/\b(DEV|REPO)_\d+\b/.test(all));
+  const t = JSON.parse(all).flatMap(c => c.attachments[0].content.body).find(b => b.type === 'Table' && /Done/.test(JSON.stringify(b.rows[0])));
+  assert.strictEqual(t.rows.length, 3); // header + 2
+  assert.match(JSON.stringify(t.rows[1]), /Alice Rahman/);
+  assert.match(JSON.stringify(t.rows[2]), /—/); // null cycle days shows a dash
+});
+test('cards: tickets only (no PR activity) still produces a report, not the empty card', () => {
+  const { leads } = buildCards({ ...base(0), metrics: [], totals: {}, tickets: [tix('DEV_01')], narrative: { executive_summary: 'tickets moved', developers: {}, caveats: [] } });
+  const all = JSON.stringify(leads);
+  assert.match(all, /Ticket Throughput/);
+  assert.doesNotMatch(all, /No PR activity/);
+});
+test('cards: no PRs and no tickets -> empty card says no activity', () => {
+  const { leads } = buildCards({ ...base(0), metrics: [], tickets: [], totals: {}, narrative: { executive_summary: '', developers: {}, caveats: [] } });
+  assert.match(JSON.stringify(leads[0]), /No PR or ticket activity/);
+});
+test('cards: 150 ticket rows split into cards each <= 27000 bytes', () => {
+  const { leads } = buildCards({ ...base(0), metrics: [], totals: {}, tickets: Array.from({ length: 150 }, () => tix('DEV_01')), narrative: { executive_summary: 's', developers: {}, caveats: [] } });
+  assert.ok(leads.length > 1);
+  for (const c of leads) assert.ok(Buffer.byteLength(JSON.stringify(c)) <= 27000);
 });

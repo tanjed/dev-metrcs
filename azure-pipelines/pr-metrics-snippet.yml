@@ -1,8 +1,7 @@
 # Optional Azure Pipelines snippet using microsoft/PR-Metrics (free Marketplace task).
 # Purpose: Automatically calculate NET product-code lines (excluding lockfiles,
 # generated code, and snapshots) and stamp size labels (pr-metrics-XS..2XL+)
-# on NEW/UPDATED PRs going forward. report_and_post.py automatically picks up
-# those labels from DevLake's pull_request_labels table when present!
+# on NEW/UPDATED PRs going forward. azure-sync stores PR labels in the pr_label table.
 #
 # Install "PR Metrics" extension from the Visual Studio Marketplace first.
 

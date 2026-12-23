@@ -1,5 +1,7 @@
 # n8n PR Review Report — Design
 
+> **Superseded 2026-12-23:** DevLake was removed. Data now comes from the `azure-sync` service (see `2026-12-23-direct-azure-sync-design.md`). Kept as design history.
+
 Date: 2026-12-22. Status: draft for approval.
 
 ## Intent and why

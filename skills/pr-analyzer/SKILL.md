@@ -1,12 +1,12 @@
 ---
 name: pr-analyzer
-description: Analyzes deterministic Apache DevLake N-day PR snapshots and pseudonymized review threads against config/review_rubric.yaml to produce an evidence-backed team and per-developer engineering diagnostic report.
+description: Analyzes deterministic N-day PR snapshots from Azure DevOps and pseudonymized review threads against config/review_rubric.yaml to produce an evidence-backed team and per-developer engineering diagnostic report.
 ---
 
 # PR Performance & Review Quality Analyzer
 
 ## Expected Inputs
-1. `reports/report_<date>.json` (generated deterministically by `scripts/report_and_post.py` — do NOT recompute counts or math)
+1. `reports/report_<date>.json` (generated deterministically by the n8n report workflow's SQL — do NOT recompute counts or math)
 2. `reports/review_threads_<date>.json` (scrubbed & pseudonymized review comments: fields `id`, `reviewer`/`pr_author` = `DEV_xx`, `repo` = `REPO_xx`, `pr_key`, `text`)
    - `report_<date>.json` uses REAL developer/repo names; threads use aliases. Join on `pr_key` (+ `repo`), and translate aliases to real names with `reports/pii_map_<date>.json` (alias -> real name). Keep `pii_map` and `report_<date>.json` local; do not upload them to a cloud tool.
 3. `config/review_rubric.yaml` (active `L0`–`L4` tier definitions, thresholds, proxy rules)
@@ -23,5 +23,5 @@ description: Analyzes deterministic Apache DevLake N-day PR snapshots and pseudo
 ## Classification Procedure (Interactive / Claude Code)
 1. For each still-`UNCLASSIFIED` thread (all of them when `LLM_ENABLED=false`) in `review_threads_<date>.json`, assign exactly one tier (`L0`, `L1`, `L2`, `L3`, `L4`), 1–2 `tags` from `review_rubric.yaml`, and `actionable: true|false`.
 2. Highlight any `rework_events` entry whose `note` says the root PR had L0 comment(s) (or whose `root_pr_key` has an L0 thread) as a **review/QA gate gap**. Comments are fetched over the full lookback window so older root-PR reviews are visible.
-3. Cross-check oversized PRs (1,000+ raw LOC) against `pr-metrics-*` labels when present to avoid misclassifying lockfile/generated diffs as bloated features.
+3. Cross-check oversized PRs (30+ changed files) against `pr-metrics-*` labels when present to avoid misclassifying lockfile/generated diffs as bloated features.
 4. Render the final report strictly following `report_template.md`.

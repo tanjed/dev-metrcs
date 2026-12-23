@@ -1,5 +1,7 @@
 # n8n PR Review Report Implementation Plan
 
+> **Superseded 2026-12-23:** DevLake was removed. Data now comes from the `azure-sync` service (see `2026-12-23-direct-azure-sync-design.md`). Kept as design history.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the Python/shell report pipeline with n8n workflows that sync DevLake every 15 days, compute PR metrics in SQL, have an LLM (Groq or Claude, switchable) judge review quality per PR, and post cards to Teams.
