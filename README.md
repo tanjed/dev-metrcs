@@ -12,7 +12,7 @@ Azure DevOps ──(PAT)──► azure-sync ──► MySQL ◄── n8n ─�
 |---|---|---|
 | `azure-sync` | `sync/` | Node service using the official `azure-devops-node-api` SDK. Pulls PRs, review comments, votes, PR-linked tickets and Azure Boards tickets into its own MySQL tables. |
 | MySQL | compose `mysql` | Tables `pr`, `pr_comment`, `pr_label`, `work_item`, `work_item_pr`, `n8n_report_state`. |
-| Grafana | `grafana/` | Dashboard "PR review report" (opened/merged PRs, time to first review, tickets per developer, open PRs, tickets in progress, with links to Azure DevOps). Provisioned from files; reads MySQL with a read-only user. |
+| Grafana | `grafana/` | Dashboard "PR review report" (opened/merged PRs, time to first review, tickets per developer, open PRs, tickets in progress, rework signals: repeat PRs on the same branch, hotfix PRs and rollback-labelled PRs, with links to Azure DevOps). Provisioned from files; reads MySQL with a read-only user. |
 | n8n | `n8n/` | The workflow (`n8n/workflows/`), metric SQL (`n8n/sql/`), prompts, Code nodes with tests. |
 | Rubric and skill | `config/review_rubric.yaml`, `skills/pr-analyzer/` | What "good review" means; used by the LLM grader and for interactive deep dives. |
 | Wake-up cron | `cron/` | For a VM that sleeps when idle (InstaBox): wakes it and calls the n8n webhook. |

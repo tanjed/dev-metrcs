@@ -986,6 +986,416 @@
      "show": false
     }
    }
+  },
+  {
+   "id": 14,
+   "type": "stat",
+   "title": "Repeat PRs (same branch)",
+   "description": "PRs created in the range on the same repo and source/target branch as a PR merged in the 30 days before. A signal of rework after merge, not proof of a rollback.",
+   "datasource": {
+    "type": "mysql",
+    "uid": "pr-mysql"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 50,
+    "w": 8,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "mysql",
+      "uid": "pr-mysql"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT COUNT(DISTINCT c.pr_id) AS repeat_prs FROM pr c JOIN pr p ON p.repo=c.repo AND p.source_branch=c.source_branch AND p.target_branch=c.target_branch AND p.status='MERGED' AND p.pr_id<>c.pr_id AND p.merged_at < c.created_at AND TIMESTAMPDIFF(DAY, p.merged_at, c.created_at) <= 30\nWHERE c.source_branch <> '' AND NOT REGEXP_LIKE(c.source_branch, '^(main|master|develop|dev|staging|qa|uat)$|^(release|epic)/', 'i') AND $__timeFilter(c.created_at)",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value",
+    "graphMode": "none",
+    "colorMode": "none",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 15,
+   "type": "stat",
+   "title": "Hotfix PRs",
+   "description": "PRs created in the range whose branch starts with hotfix/, fix/prod-, emergency/ or rollback/, or whose title says hotfix, prod fix, emergency fix, rollback fix or urgent fix.",
+   "datasource": {
+    "type": "mysql",
+    "uid": "pr-mysql"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 50,
+    "w": 8,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "mysql",
+      "uid": "pr-mysql"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT COUNT(*) AS hotfix FROM pr WHERE $__timeFilter(created_at) AND (REGEXP_LIKE(source_branch, '^(hotfix/|fix/prod-|emergency/|rollback/)', 'i') OR REGEXP_LIKE(title, '\\\\b(hotfix|prod[-_\\\\s]?fix|emergency[-_\\\\s]?fix|rollback[-_\\\\s]?fix|urgent[-_\\\\s]?fix)\\\\b', 'i'))",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value",
+    "graphMode": "none",
+    "colorMode": "none",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 16,
+   "type": "stat",
+   "title": "PRs labelled rollback",
+   "description": "PRs created in the range labelled post-rollback, rollback or aws-rollback. Counts only what your team labels; AWS snapshot rollbacks are not visible in Azure DevOps.",
+   "datasource": {
+    "type": "mysql",
+    "uid": "pr-mysql"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 50,
+    "w": 8,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "mysql",
+      "uid": "pr-mysql"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT COUNT(DISTINCT p.pr_id) AS labelled FROM pr p JOIN pr_label l ON l.pr_id=p.pr_id WHERE $__timeFilter(p.created_at) AND LOWER(l.label) IN ('post-rollback','rollback','aws-rollback')",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value",
+    "graphMode": "none",
+    "colorMode": "none",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 17,
+   "type": "table",
+   "title": "Repeat PRs and the merged PR they follow",
+   "description": "Each row is a PR created in the range on the same repo and source/target branch as an earlier merged PR (within 30 days). Click a PR title to open it in Azure DevOps.",
+   "datasource": {
+    "type": "mysql",
+    "uid": "pr-mysql"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 54,
+    "w": 24,
+    "h": 9
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "mysql",
+      "uid": "pr-mysql"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT c.title AS `Repeat PR`, c.repo AS Repo, c.author AS `Repeat author`, c.created_at AS Created, p.title AS `Previous PR`, p.author AS `Previous author`, p.merged_at AS `Previous merged`, ROUND(TIMESTAMPDIFF(HOUR, p.merged_at, c.created_at)/24,1) AS `Days after`, c.source_branch AS Branch, c.url AS url, p.url AS prev_url FROM pr c JOIN pr p ON p.repo=c.repo AND p.source_branch=c.source_branch AND p.target_branch=c.target_branch AND p.status='MERGED' AND p.pr_id<>c.pr_id AND p.merged_at < c.created_at AND TIMESTAMPDIFF(DAY, p.merged_at, c.created_at) <= 30\nWHERE c.source_branch <> '' AND NOT REGEXP_LIKE(c.source_branch, '^(main|master|develop|dev|staging|qa|uat)$|^(release|epic)/', 'i') AND $__timeFilter(c.created_at) ORDER BY c.created_at DESC LIMIT 100",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "filterable": true
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Repeat PR"
+      },
+      "properties": [
+       {
+        "id": "links",
+        "value": [
+         {
+          "title": "Open in Azure DevOps",
+          "url": "${__data.fields.url}",
+          "targetBlank": true
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Previous PR"
+      },
+      "properties": [
+       {
+        "id": "links",
+        "value": [
+         {
+          "title": "Open in Azure DevOps",
+          "url": "${__data.fields.prev_url}",
+          "targetBlank": true
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "url"
+      },
+      "properties": [
+       {
+        "id": "custom.hidden",
+        "value": true
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "prev_url"
+      },
+      "properties": [
+       {
+        "id": "custom.hidden",
+        "value": true
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Repeat PR"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 300
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Previous PR"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 300
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false
+    }
+   }
+  },
+  {
+   "id": 18,
+   "type": "table",
+   "title": "Hotfix and rollback PRs",
+   "description": "PRs created in the range that look like a hotfix or carry a rollback label. A hotfix is not linked to the PR it fixes unless it reuses that PR's branch (see the table above). Click a title to open it.",
+   "datasource": {
+    "type": "mysql",
+    "uid": "pr-mysql"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 63,
+    "w": 24,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "mysql",
+      "uid": "pr-mysql"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT p.title AS PR, p.repo AS Repo, p.author AS Author, p.status AS Status, p.created_at AS Created, p.merged_at AS Merged, p.source_branch AS Branch, CONCAT_WS(' + ', IF((REGEXP_LIKE(p.source_branch, '^(hotfix/|fix/prod-|emergency/|rollback/)', 'i') OR REGEXP_LIKE(p.title, '\\\\b(hotfix|prod[-_\\\\s]?fix|emergency[-_\\\\s]?fix|rollback[-_\\\\s]?fix|urgent[-_\\\\s]?fix)\\\\b', 'i')),'hotfix',NULL), IF(EXISTS(SELECT 1 FROM pr_label l WHERE l.pr_id=p.pr_id AND LOWER(l.label) IN ('post-rollback','rollback','aws-rollback')),'rollback label',NULL)) AS `Why flagged`, p.url AS url FROM pr p WHERE $__timeFilter(p.created_at) AND ((REGEXP_LIKE(p.source_branch, '^(hotfix/|fix/prod-|emergency/|rollback/)', 'i') OR REGEXP_LIKE(p.title, '\\\\b(hotfix|prod[-_\\\\s]?fix|emergency[-_\\\\s]?fix|rollback[-_\\\\s]?fix|urgent[-_\\\\s]?fix)\\\\b', 'i')) OR EXISTS(SELECT 1 FROM pr_label l WHERE l.pr_id=p.pr_id AND LOWER(l.label) IN ('post-rollback','rollback','aws-rollback'))) ORDER BY p.created_at DESC LIMIT 100",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "filterable": true
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "url"
+      },
+      "properties": [
+       {
+        "id": "custom.hidden",
+        "value": true
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "PR"
+      },
+      "properties": [
+       {
+        "id": "links",
+        "value": [
+         {
+          "title": "Open in Azure DevOps",
+          "url": "${__data.fields.url}",
+          "targetBlank": true
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "PR"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 380
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false
+    }
+   }
   }
  ]
 }
