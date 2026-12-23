@@ -51,6 +51,9 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
       GF_SERVER_ROOT_URL: "${GRAFANA_PUBLIC_URL:-http://127.0.0.1:3002}"
+      # Behind a proxy (InstaBox) the browser Origin differs from the host Grafana sees; without these Grafana answers "origin not allowed".
+      GF_SECURITY_CSRF_TRUSTED_ORIGINS: "${GRAFANA_PUBLIC_HOST:-}"
+      GF_LIVE_ALLOWED_ORIGINS: "${GRAFANA_PUBLIC_URL:-}"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
