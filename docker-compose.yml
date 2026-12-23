@@ -50,6 +50,7 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
+      GF_SERVER_ROOT_URL: "${GRAFANA_PUBLIC_URL:-http://127.0.0.1:3002}"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
@@ -73,8 +74,11 @@ services:
       N8N_ENCRYPTION_KEY: "${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in .env}"
       GENERIC_TIMEZONE: "Asia/Dhaka"
       TZ: "Asia/Dhaka"
-      N8N_SECURE_COOKIE: "false"
-      WEBHOOK_URL: "http://127.0.0.1:5678/"
+      # Public address of the n8n editor/webhooks. Default is local only; on InstaBox set N8N_PUBLIC_URL (see .env.example).
+      N8N_SECURE_COOKIE: "${N8N_SECURE_COOKIE:-false}"
+      N8N_PROXY_HOPS: "${N8N_PROXY_HOPS:-0}"
+      N8N_EDITOR_BASE_URL: "${N8N_PUBLIC_URL:-http://127.0.0.1:5678}"
+      WEBHOOK_URL: "${N8N_PUBLIC_URL:-http://127.0.0.1:5678}/"
       N8N_RESTRICT_FILE_ACCESS_TO: "/data"
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       TEAMS_WEBHOOK_URL: "${TEAMS_WEBHOOK_URL:-}"
