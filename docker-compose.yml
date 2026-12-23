@@ -42,7 +42,7 @@ services:
     image: grafana/grafana-oss:12.4.0
     restart: always
     ports:
-      - 127.0.0.1:3002:3000
+      - ${BIND_ADDR:-127.0.0.1}:3002:3000
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
@@ -64,7 +64,7 @@ services:
     image: n8nio/n8n:3.7.4
     restart: always
     ports:
-      - 127.0.0.1:5678:5678
+      - ${BIND_ADDR:-127.0.0.1}:5678:5678
     volumes:
       - n8n-data:/home/node/.n8n
       - ./skills/pr-analyzer:/data/ai/skill:ro
