@@ -6,13 +6,13 @@ NOW = datetime(2026, 12, 30, tzinfo=UTC)
 
 
 def day(n, month=12): return datetime(2026, month, n, tzinfo=UTC)
-def pr(id, **o): return {"pr_id": id, "title": f"t{id}", "author": "Alice", "is_draft": 0, "created_at": day(id), "url": "u", **o}
-def ticket(id, **o): return {"id": id, "title": f"w{id}", "assignee": "Bob", "state_category": "DOING", "points": 3, "due_date": day(20), "url": "w", **o}
+def pr(id, **o): return {"pr_id": id, "title": f"t{id}", "author": "Alice", "is_draft": 0, "created_at": day(id), "url": f"https://dev.azure.com/o/P/_git/r/pullrequest/{id}", **o}
+def ticket(id, **o): return {"id": id, "title": f"w{id}", "assignee": "Bob", "state_category": "DOING", "points": 3, "due_date": day(20), "url": "w", "changed_at": day(20), **o}
 def link(wi, pr_id): return {"work_item_id": wi, "pr_id": pr_id}
 
 
-def find(prs=(), links=(), tickets=(), unreadable=()):
-    return find_gaps(prs=list(prs), links=list(links), tickets=list(tickets), unreadable=list(unreadable), now=NOW, max_age_days=45)
+def find(prs=(), links=(), tickets=(), unreadable=(), old_doing=()):
+    return find_gaps(prs=list(prs), links=list(links), tickets=list(tickets), unreadable=list(unreadable), old_doing=list(old_doing), now=NOW, max_age_days=45)
 
 
 def pr_ids(prs): return [p["pr_id"] for p in prs]
@@ -41,7 +41,7 @@ def test_link_to_an_epic_or_removed_item_is_not_a_ticket():
 def test_unreadable_ticket_is_unchecked_never_missing():
     g = find([pr(1)], [link(77, 1)], unreadable=[77])
     assert (g.prs_without_ticket, g.tickets_missing) == ([], [])
-    assert [(u.ticket_id, pr_ids(u.prs)) for u in g.unchecked] == [(77, [1])]
+    assert [(u.ticket_id, u.url, pr_ids(u.prs)) for u in g.unchecked] == [(77, "https://dev.azure.com/o/P/_workitems/edit/77", [1])]
     assert find(unreadable=[77]).unchecked == []  # linked only to closed PRs
 
 
@@ -61,3 +61,10 @@ def test_prs_past_the_age_limit_are_counted_not_listed():
     g = find([old, edge], [link(10, 8)], [ticket(10, points=None, state_category="TODO")])
     assert pr_ids(g.prs_without_ticket) == [9]
     assert g.old_prs == 1 and missing(g) == []
+
+
+def test_forgotten_in_progress_tickets_are_counted_once_not_listed():
+    old = {"points": None, "changed_at": day(1, 10)}
+    g = find([pr(1)], [link(11, 1)], [ticket(10, **old), ticket(11, **old)], old_doing=[10, 11, 12])
+    assert [i for i, _ in missing(g)] == [11]  # an open PR makes it current again
+    assert g.old_tickets == 2  # 10 and 12

@@ -26,7 +26,7 @@ class CheckConfig:
     time: str  # HH:MM
     tz: str
     webhook_url: str = field(repr=False)
-    max_pr_age_days: int
+    max_age_days: int
 
 
 def _csv(value: str | None) -> list[str]:
@@ -68,4 +68,4 @@ def load_check_config(env: Mapping[str, str]) -> CheckConfig:
         ZoneInfo(tz)
     except (KeyError, ValueError, OSError):
         raise ValueError(f'CHECK_TZ is not a known timezone: "{tz}"') from None
-    return CheckConfig(time, tz, _get(env, "TEAMS_CHECK_WEBHOOK_URL", ""), int(_get(env, "CHECK_PR_MAX_AGE_DAYS", "45")))
+    return CheckConfig(time, tz, _get(env, "TEAMS_CHECK_WEBHOOK_URL", ""), int(_get(env, "CHECK_MAX_AGE_DAYS", "45")))

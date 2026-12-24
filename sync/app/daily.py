@@ -14,6 +14,8 @@ from .sync import SyncResult
 JOB = "daily-check"
 FAILURE = "daily-check-failure"
 RETRY = timedelta(minutes=30)
+FULL_TRIES = 3  # attempts per day to get a complete list before posting an incomplete one
+DB_GRACE = timedelta(minutes=10)  # MySQL may still be starting
 
 
 class SingleFlight[T]:
@@ -57,6 +59,8 @@ class Daily:
         self._done_day: str | None = None  # also covers "no webhook URL", which is not recorded in the database
         self._notice_day: str | None = None
         self._last_attempt: datetime | None = None
+        self._attempts = ("", 0)  # day, attempts on that day
+        self._db_down_since: datetime | None = None
         self._real = SingleFlight(self._run)
         self._dry = SingleFlight(self._dry_run)
 
@@ -70,10 +74,20 @@ class Daily:
                 return self._real()
             if not self._due(self._done_day):
                 return {"ok": True, "skipped": True}
-            if not self._ready:
-                self._db.init()
-                self._ready = True
-            if not self._due(self._db.get_job_day(JOB)):
+            try:
+                if not self._ready:
+                    self._db.init()
+                    self._ready = True
+                last_day = self._db.get_job_day(JOB)
+                self._db_down_since = None
+            except Exception as e:
+                now = self._now()
+                self._db_down_since = self._db_down_since or now
+                if now - self._db_down_since >= DB_GRACE:
+                    self._notify_failure(now, self._day(now), RuntimeError(f"the database is not reachable ({type(e).__name__})"))
+                raise
+            self._done_day = last_day or self._done_day
+            if not self._due(last_day):
                 return {"ok": True, "skipped": True}
             return self._real()
         except Exception as e:
@@ -86,12 +100,18 @@ class Daily:
         self._log(f"ERROR daily check: {e}")
         return {"ok": False, "error": str(e)}
 
-    def _check(self, at: datetime) -> list[dict]:
+    def _day(self, at: datetime) -> str:
+        return f"{at.astimezone(ZoneInfo(self._cfg.tz)):%Y-%m-%d}"
+
+    def _check(self, at: datetime, accept_incomplete: bool) -> list[dict]:
         s = self._sync()
-        if s.errors and not s.prs and not s.work_items:
-            raise RuntimeError("sync failed: " + s.errors[0])
-        gaps = find_gaps(**self._db.load_check_data(s.run_at), unreadable=s.unreadable_tickets, now=at, max_age_days=self._cfg.max_pr_age_days)
-        return build_messages(gaps, now=at, tz=self._cfg.tz, max_age_days=self._cfg.max_pr_age_days, failed_items=len(s.errors))
+        if not s.repos_read:
+            raise RuntimeError("no repository could be read: " + (s.errors[0] if s.errors else "check AZURE_DEVOPS_PROJECTS and AZURE_DEVOPS_REPOS"))
+        if s.incomplete and not accept_incomplete:
+            raise RuntimeError("could not read " + ", ".join(s.incomplete))
+        gaps = find_gaps(**self._db.load_check_data(s.run_at), unreadable=s.unreadable_tickets, old_doing=s.old_doing_tickets, now=at, max_age_days=self._cfg.max_age_days)
+        return build_messages(gaps, now=at, tz=self._cfg.tz, max_age_days=self._cfg.max_age_days, 
+                              unread=s.incomplete, failed_items=len(s.errors) - len(s.incomplete))
 
     def _send(self, messages: list[dict]) -> None:
         if not self._cfg.webhook_url:
@@ -102,15 +122,17 @@ class Daily:
 
     def _dry_run(self) -> dict:
         try:
-            return {"ok": True, "messages": self._check(self._now())}
+            return {"ok": True, "messages": self._check(self._now(), accept_incomplete=True)}
         except Exception as e:
             return self._failed(e)
 
     def _run(self) -> dict:
         at = self._last_attempt = self._now()
-        day = f"{at.astimezone(ZoneInfo(self._cfg.tz)):%Y-%m-%d}"
+        day = self._day(at)
+        attempt = self._attempts[1] + 1 if self._attempts[0] == day else 1
+        self._attempts = (day, attempt)
         try:
-            messages = self._check(at)
+            messages = self._check(at, accept_incomplete=attempt >= FULL_TRIES)
         except Exception as e:
             self._notify_failure(at, day, e)
             return self._failed(e)

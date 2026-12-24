@@ -35,9 +35,12 @@ cat <<MSG
 
 NEXT STEPS (once):
   1. cp $BASE/.env.example $BASE/.env && chmod 600 $BASE/.env, then fill in the REPLACE_ values,
-     AZURE_DEVOPS_PAT and TEAMS_CHECK_WEBHOOK_URL.
+     and AZURE_DEVOPS_PAT. Leave TEAMS_CHECK_WEBHOOK_URL empty for now.
   2. Keep COMPOSE_FILE=docker-compose.yml:docker/docker-compose.linux.yml in .env.
   3. cd $BASE && docker compose config -q && docker compose up -d --build
   4. $BASE/scripts/grafana_db_user.sh   (read-only MySQL user for the Grafana dashboard)
-  5. Do a dry run of the daily check (command in README.md), then set up the wake-up call (cron/cron-job-org-setup.md).
+  5. Do a dry run of the daily check (command in README.md) and compare a few rows with Azure DevOps.
+  6. Set TEAMS_CHECK_WEBHOOK_URL in .env, then: docker compose up -d azure-sync
+     (started after CHECK_TIME, it posts today's message right away)
+  7. Set up the wake-up call (cron/cron-job-org-setup.md).
 MSG

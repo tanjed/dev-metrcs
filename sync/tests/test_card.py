@@ -13,8 +13,8 @@ CLEAR = "All open PRs have tickets, and all tickets have points and due dates."
 
 def pr(id, days=3, **o): return {"pr_id": id, "title": "Fix invoice rounding", "author": "Rahim", "is_draft": 0, "created_at": NOW - timedelta(days=days), "url": f"https://x/pr/{id}", **o}
 def tk(id, **o): return {"id": id, "title": "Invoice totals", "assignee": "Rahim", "url": f"https://x/wi/{id}", **o}
-def build(prs=(), tickets=(), unchecked=(), old_prs=0, now=NOW, **o):
-    return build_messages(Gaps(list(prs), list(tickets), list(unchecked), old_prs), now=now, tz=TZ, max_age_days=45, **o)
+def build(prs=(), tickets=(), unchecked=(), old_prs=0, old_tickets=0, now=NOW, **o):
+    return build_messages(Gaps(list(prs), list(tickets), list(unchecked), old_prs, old_tickets), now=now, tz=TZ, max_age_days=45, **o)
 def body(m): return m["attachments"][0]["content"]["body"]
 def text(b): return "".join(i["text"] for i in b["inlines"]) if b["type"] == "RichTextBlock" else b["text"]
 def lines(msgs): return [text(b) for m in msgs for b in body(m)]
@@ -24,7 +24,7 @@ def size(m): return len(json.dumps(m, ensure_ascii=False).encode())
 def test_full_message():
     msgs = build([pr(4312), pr(4320, 1, title="new export screen", author="Karim", is_draft=1), pr(4321, 0)],
                  [MissingDetails(tk(881), ["points", "due date"], [pr(4298)]), MissingDetails(tk(902), ["due date"], [])],
-                 [Unchecked(77, [pr(1), pr(2)])], old_prs=350)
+                 [Unchecked(77, "https://x/wi/77", [pr(1), pr(2)])], old_prs=350, old_tickets=490)
     assert lines(msgs) == [
         TITLE,
         "3 PRs, 2 tickets need attention",
@@ -37,7 +37,7 @@ def test_full_message():
         "#902  Invoice totals  Rahim  no due date",
         "Could not check these tickets",
         "#77  (PR #1, #2)",
-        "350 open PRs older than 45 days were not checked.",
+        "Not checked: 350 open PRs older than 45 days, 490 in-progress tickets unchanged for 45 days.",
     ]
     assert msgs[0]["type"] == "message"
     assert msgs[0]["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive"
@@ -46,7 +46,7 @@ def test_full_message():
 def test_singular_and_empty_sections_omitted():
     got = lines(build([pr(1)], [MissingDetails(tk(2), ["points"], [])], old_prs=1))
     assert got[1] == "1 PR, 1 ticket need attention"
-    assert got[-1] == "1 open PR older than 45 days was not checked."
+    assert got[-1] == "Not checked: 1 open PR older than 45 days."
     assert "Could not check these tickets" not in got
 
 
@@ -60,7 +60,7 @@ def test_partial_sync_warns_instead_of_all_clear():
 
 
 def test_unchecked_tickets_alone_are_not_all_clear():
-    assert CLEAR not in lines(build(unchecked=[Unchecked(77, [pr(1)])]))
+    assert CLEAR not in lines(build(unchecked=[Unchecked(77, None, [pr(1)])]))
 
 
 def test_date_uses_the_configured_timezone():
@@ -93,3 +93,14 @@ def test_long_lists_split_without_losing_or_repeating():
 def test_failure_message():
     assert lines([build_failure_message(now=NOW, tz=TZ, reason="z" * 300)]) == [
         TITLE, "Today's ticket check could not run. It will retry every 30 minutes.", "z" * 200]
+
+
+def test_every_number_links_to_azure():
+    [m] = build(tickets=[MissingDetails(tk(3), ["points"], [pr(1), pr(2)])], unchecked=[Unchecked(77, "https://x/wi/77", [pr(4)])])
+    links = {i["text"]: i["selectAction"]["url"] for b in body(m) if b["type"] == "RichTextBlock" for i in b["inlines"] if "selectAction" in i}
+    assert links == {"#3": "https://x/wi/3", "#1": "https://x/pr/1", "#2": "https://x/pr/2", "#77": "https://x/wi/77", "#4": "https://x/pr/4"}
+
+
+def test_unread_parts_are_named_and_never_all_clear():
+    got = lines(build(unread=["PRs of P/bus", "tickets of Q"]))
+    assert got == [TITLE, "Warning: could not read PRs of P/bus, tickets of Q. This list is incomplete."]

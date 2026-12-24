@@ -111,8 +111,15 @@ class Azure:
         return {f"{t['name']}|{s['name']}".lower(): s["category"] for t in self._list(f"{quote(project, safe='')}/_apis/wit/workitemtypes") for s in t.get("states") or []}
 
     def query_work_item_ids(self, project: str, since: datetime, types: list[str]) -> list[int]:
-        query = (f"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = {_quoted(project)} AND [System.ChangedDate] >= '{since:%Y-%m-%d}'"
-                 f" AND [System.WorkItemType] IN ({', '.join(map(_quoted, types))})")
+        return self._query_ids(project, types, f"[System.ChangedDate] >= '{since:%Y-%m-%d}'")
+
+    def query_old_doing_ids(self, project: str, since: datetime, types: list[str], doing_states: list[str]) -> list[int]:
+        """In-progress tickets nobody has changed since `since`."""
+        return self._query_ids(project, types, f"[System.ChangedDate] < '{since:%Y-%m-%d}' AND [System.State] IN ({', '.join(map(_quoted, doing_states))})")
+
+    def _query_ids(self, project: str, types: list[str], condition: str) -> list[int]:
+        query = (f"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = {_quoted(project)}"
+                 f" AND [System.WorkItemType] IN ({', '.join(map(_quoted, types))}) AND {condition}")
         return [w["id"] for w in self._call(f"{quote(project, safe='')}/_apis/wit/wiql", body={"query": query}).get("workItems") or []]
 
     def _work_item_fields(self) -> list[str]:

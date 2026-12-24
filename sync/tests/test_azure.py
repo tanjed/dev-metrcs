@@ -91,9 +91,17 @@ def test_unknown_due_date_field_warns():
 def test_ticket_query_escapes_names():
     def handler(req):
         q = json.loads(req.content)["query"]
-        assert "[System.TeamProject] = 'It''s'" in q and "IN ('Bug', 'User Story')" in q and ">= '2026-12-01'" in q
+        assert "[System.TeamProject] = 'It''s'" in q and "IN ('Bug', 'User Story')" in q and "[System.ChangedDate] >= '2026-12-01'" in q
         return httpx.Response(200, json={"workItems": [{"id": 4}]})
     assert client(handler).query_work_item_ids("It's", datetime(2026, 12, 1, 9, tzinfo=UTC), ["Bug", "User Story"]) == [4]
+
+
+def test_old_in_progress_query():
+    def handler(req):
+        q = json.loads(req.content)["query"]
+        assert "[System.ChangedDate] < '2026-12-01'" in q and "[System.State] IN ('active', 'in review')" in q and "IN ('Bug')" in q
+        return httpx.Response(200, json={"workItems": [{"id": 9}]})
+    assert client(handler).query_old_doing_ids("P", datetime(2026, 12, 1, 9, tzinfo=UTC), ["Bug"], ["active", "in review"]) == [9]
 
 
 def test_state_categories_and_linked_ids():

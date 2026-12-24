@@ -3,6 +3,7 @@
 Text from Azure goes into TextRuns, which Teams shows literally; TextBlocks would interpret markdown.
 """
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -42,15 +43,22 @@ def _short(title: str | None) -> str:
     return text if len(text) <= TITLE_MAX else text[:TITLE_MAX - 1] + "…"
 
 
-def _row(id: int, url: str | None, *parts: str) -> dict:
-    number = {"type": "TextRun", "text": f"#{id}", "weight": "Bolder"}
-    if url:
-        number |= {"color": "Accent", "selectAction": {"type": "Action.OpenUrl", "url": url}}
-    return {"type": "RichTextBlock", "inlines": [number, *({"type": "TextRun", "text": "  " + p} for p in parts if p)]}
+def _run(text: str) -> dict:
+    return {"type": "TextRun", "text": text}
 
 
-def _pr_list(prs: list[dict]) -> str:
-    return f"(PR {', '.join('#' + str(p['pr_id']) for p in prs)})" if prs else ""
+def _number(id: int, url: str | None) -> dict:
+    link = {"color": "Accent", "selectAction": {"type": "Action.OpenUrl", "url": url}} if url else {}
+    return {**_run(f"#{id}"), "weight": "Bolder", **link}
+
+
+def _row(id: int, url: str | None, *parts: str, prs: Sequence[dict] = ()) -> dict:
+    inlines = [_number(id, url), *(_run("  " + p) for p in parts)]
+    for i, p in enumerate(prs):
+        inlines += [_run(", " if i else "  (PR "), _number(p["pr_id"], p["url"])]
+    if prs:
+        inlines.append(_run(")"))
+    return {"type": "RichTextBlock", "inlines": inlines}
 
 
 def _age(created_at: datetime, now: datetime) -> str:
@@ -58,12 +66,14 @@ def _age(created_at: datetime, now: datetime) -> str:
     return "opened today" if days < 1 else f"open {_plural(days, 'day')}"
 
 
-def build_messages(gaps: Gaps, *, now: datetime, tz: str, max_age_days: int, failed_items: int = 0, max_bytes: int = 27000) -> list[dict]:
+def build_messages(gaps: Gaps, *, now: datetime, tz: str, max_age_days: int, unread: Sequence[str] = (), failed_items: int = 0, max_bytes: int = 27000) -> list[dict]:
     prs, tickets = gaps.prs_without_ticket, gaps.tickets_missing
     title = _heading(now, tz)
     intro = []
     if prs or tickets:
         intro.append(_block(f"{_plural(len(prs), 'PR')}, {_plural(len(tickets), 'ticket')} need attention"))
+    if unread:
+        intro.append(_block(f"Warning: could not read {', '.join(unread)}. This list is incomplete.", color="Warning"))
     if failed_items:
         intro.append(_block(f"Warning: {_plural(failed_items, 'item')} could not be refreshed, so this list may be incomplete.", color="Warning"))
     if not intro and not gaps.unchecked:
@@ -72,16 +82,20 @@ def build_messages(gaps: Gaps, *, now: datetime, tz: str, max_age_days: int, fai
     sections = [
         ("PRs without a ticket", [_row(p["pr_id"], p["url"], ("Draft: " if p["is_draft"] else "") + _short(p["title"]), p["author"] or "unknown author", _age(p["created_at"], now)) for p in prs]),
         ("Tickets missing details", [_row(m.ticket["id"], m.ticket["url"], _short(m.ticket["title"]), m.ticket["assignee"] or "unassigned",
-                                          ", ".join("no " + x for x in m.missing), _pr_list(m.prs)) for m in tickets]),
-        ("Could not check these tickets", [_row(u.ticket_id, None, _pr_list(u.prs)) for u in gaps.unchecked]),
+                                          ", ".join("no " + x for x in m.missing), prs=m.prs) for m in tickets]),
+        ("Could not check these tickets", [_row(u.ticket_id, u.url, prs=u.prs) for u in gaps.unchecked]),
     ]
     groups = []  # (heading blocks to repeat on a new page, block)
     for name, rows in sections:
         heading = [_block(name, weight="Bolder", separator=True)]
         groups += [(heading, row) for row in rows]
+    skipped = []
     if gaps.old_prs:
-        verb = "was" if gaps.old_prs == 1 else "were"
-        groups.append(([], _block(f"{_plural(gaps.old_prs, 'open PR')} older than {max_age_days} days {verb} not checked.", isSubtle=True, separator=True)))
+        skipped.append(f"{_plural(gaps.old_prs, 'open PR')} older than {max_age_days} days")
+    if gaps.old_tickets:
+        skipped.append(f"{_plural(gaps.old_tickets, 'in-progress ticket')} unchanged for {max_age_days} days")
+    if skipped:
+        groups.append(([], _block(f"Not checked: {', '.join(skipped)}.", isSubtle=True, separator=True)))
 
     limit = max_bytes - 20  # room for the " (1/2)" added to the title below
     pages, page, current = [], [_title(title), *intro], None

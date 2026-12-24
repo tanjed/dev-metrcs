@@ -70,8 +70,10 @@ grading prompt, and do not delete n8n's data directory on any host **(call)**.
 - PRs: status `OPEN`, drafts included and marked as draft, bot authors excluded with the existing name pattern.
 - Tickets: the configured `TICKET_TYPES`. A PR linked only to other types, such as an Epic, counts as having no ticket **(call)**.
 - Done tickets linked to an open PR are still checked. Removed tickets do not count as a ticket.
-- PRs open longer than `CHECK_PR_MAX_AGE_DAYS` (default 45) are counted in one line, not listed **(call:** real data had 350
+- PRs open longer than `CHECK_MAX_AGE_DAYS` (default 45) are counted in one line, not listed **(call:** real data had 350
   such PRs, some six years old).
+- In-progress tickets unchanged for that long, and without a recent open PR, are counted in the same line **(call:** real data had
+  about 490). They are not stored, so the dashboard keeps showing current work.
 - A ticket appears once, listing everything it is missing and any open PRs linked to it.
 - If a linked ticket could not be read, report it as "could not check", not as missing.
 
@@ -89,8 +91,10 @@ Tickets missing details
 ```
 - Each number links to Azure DevOps. Titles are shown literally and cannot change the card's formatting.
 - Nothing missing: post one line saying everything is in order **(call)**.
-- Partial sync errors: post the results with a warning that says how many items could not be refreshed.
-- Failed sync: post a short failure message instead of a list built from old data.
+- Single items that could not be refreshed: post the results with a warning that says how many.
+- A whole repository or project that could not be read: retry, and on the third try of the day post the list with a warning
+  that names it **(call)**.
+- Failed sync, no repository read, or database unreachable for 10 minutes: post a short failure message instead of a list built from old data.
 
 ### Schedule and delivery
 - The service schedules itself: `CHECK_TIME` (default `08:00`) in `CHECK_TZ` (default `Asia/Dhaka`).

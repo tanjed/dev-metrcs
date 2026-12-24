@@ -40,7 +40,7 @@ class World:
         time.sleep(self.sync_seconds)
         if self.sync_error:
             raise self.sync_error
-        return self.result or SyncResult(run_at=self.at, prs=1)
+        return self.result or SyncResult(run_at=self.at, repos_read=1, prs=1)
 
     def post(self, url, message):
         if self.post_error:
@@ -93,16 +93,16 @@ def test_failed_sync_gives_one_notice_then_recovers():
     assert "#7" in w.posted[1] and w.days["daily-check"] == "2026-12-24"
 
 
-def test_sync_that_stored_nothing_with_errors_is_a_failure():
+def test_sync_that_read_no_repository_is_a_failure():
     w = World()
-    w.result = SyncResult(run_at=w.at, errors=["repos of P: 401"])
+    w.result = SyncResult(run_at=w.at, work_items=16, errors=["repos of P: 401"], incomplete=["repositories of P"])
     w.tick()
     assert "could not run" in w.posted[0]
 
 
 def test_partial_sync_posts_with_a_warning():
     w = World()
-    w.result = SyncResult(run_at=w.at, prs=1, errors=["PR 9: 500"])
+    w.result = SyncResult(run_at=w.at, repos_read=1, prs=1, errors=["PR 9: 500"])
     w.tick()
     assert "1 item could not be refreshed" in w.posted[0] and w.days["daily-check"] == "2026-12-24"
 
@@ -162,3 +162,52 @@ def test_single_flight_shares_errors_and_starts_fresh_afterwards():
         with pytest.raises(ValueError):
             f()
     assert len(calls) == 2
+
+
+def test_no_repository_read_without_an_error_is_still_a_failure():
+    w = World()
+    w.result = SyncResult(run_at=w.at, work_items=5)
+    w.tick()
+    assert "could not run" in w.posted[0] and "no repository" in w.posted[0] and "daily-check" not in w.days
+
+
+def test_unread_part_is_retried_twice_then_posted_with_its_name():
+    w = World()
+    w.result = SyncResult(run_at=w.at, repos_read=3, prs=9, errors=["PRs of P/bus: 503"], incomplete=["PRs of P/bus"])
+    w.tick("08:00")
+    w.tick("08:30")
+    assert len(w.posted) == 1 and "could not run" in w.posted[0] and "daily-check" not in w.days
+    w.tick("09:00")
+    assert "could not read PRs of P/bus" in w.posted[1] and "#7" in w.posted[1] and "refreshed" not in w.posted[1]
+    assert w.days["daily-check"] == "2026-12-24"
+    w.tick("08:00", 25)  # a new day starts counting again
+    assert "could not run" in w.posted[2]
+
+
+def test_unread_part_that_recovers_gives_the_full_list():
+    w = World()
+    w.result = SyncResult(run_at=w.at, repos_read=3, errors=["x"], incomplete=["tickets of P"])
+    w.tick("08:00")
+    w.result = None
+    w.tick("08:30")
+    assert "Warning" not in w.posted[1] and w.days["daily-check"] == "2026-12-24"
+
+
+def test_dry_run_shows_an_incomplete_result_at_once():
+    w = World()
+    w.result = SyncResult(run_at=w.at, repos_read=3, errors=["x"], incomplete=["tickets of P"])
+    assert "could not read tickets of P" in json.dumps(w.daily.run(dry_run=True)["messages"])
+
+
+def test_database_down_gives_one_notice_after_ten_minutes():
+    w = World()
+    w.db_down = True
+    for t in ("07:30", "08:00", "08:09"):
+        w.tick(t)
+    assert w.posted == []  # a normal boot stays quiet
+    for t in ("08:10", "08:11", "12:00"):
+        w.tick(t)
+    assert len(w.posted) == 1 and "could not run" in w.posted[0]
+    w.db_down = False
+    w.tick("12:01")
+    assert "#7" in w.posted[1]

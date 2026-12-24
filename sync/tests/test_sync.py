@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from app.config import load_config
+from app.mapping import state_config
 from app.sync import run_sync
 
 NOW = datetime(2026, 12, 10, tzinfo=UTC)
@@ -13,12 +14,17 @@ def person(name):
 
 
 class FakeDb:
+    fail_ticket_writes = 0
+
     def __init__(self):
         self.tables, self.replaced_for, self.doing = {}, None, []
 
     def init(self): pass
 
     def upsert(self, table, rows):
+        if table == "work_item" and rows and self.fail_ticket_writes:
+            self.fail_ticket_writes -= 1
+            raise ConnectionError("lost connection")
         self.tables.setdefault(table, []).extend(rows)
 
     def replace_pr_links(self, pr_ids, links):
@@ -35,6 +41,7 @@ class FakeAzure:
     queried = [42, 43, 44]
     links = {1: [42]}
     categories = {}
+    old_doing = []
 
     def list_repos(self, project):
         return [{"id": "r1", "name": "orders-api"}, {"id": "r2", "name": "legacy"}]
@@ -64,6 +71,10 @@ class FakeAzure:
     def get_state_categories(self, project):
         return self.categories.get(project, {})
 
+    def query_old_doing_ids(self, project, since, types, doing_states):
+        self.seen_states = doing_states
+        return self.old_doing
+
     def query_work_item_ids(self, project, since, types):
         self.seen_types = types
         return self.queried
@@ -73,8 +84,9 @@ class FakeAzure:
                                      "System.ChangedDate": "2026-12-03T00:00:00Z", **self.tickets[i]}} for i in ids if i in self.tickets]
 
 
-def sync(cfg=CFG, doing=(), **azure_attrs):
+def sync(cfg=CFG, doing=(), fail_ticket_writes=0, **azure_attrs):
     azure, db = FakeAzure(), FakeDb()
+    db.fail_ticket_writes = fail_ticket_writes
     for k, v in azure_attrs.items():
         setattr(azure, k, v)
     db.doing = list(doing)
@@ -95,7 +107,7 @@ def ids(tables, table="work_item", key="id"):
 
 def test_syncs_everything():
     s, t, db, azure = sync()
-    assert s.ok and (s.prs, s.comments, s.work_items, s.run_at) == (2, 2, 2, NOW)
+    assert s.ok and (s.prs, s.comments, s.work_items, s.run_at, s.repos_read, s.incomplete) == (2, 2, 2, NOW, 2, [])
     pr1, pr2 = sorted(t["pr"], key=lambda r: r["pr_id"])
     assert (pr1["files_changed"], pr1["status"], pr1["project"], pr1["synced_at"]) == (7, "MERGED", "Core", NOW)
     assert pr1["first_review_at"] == datetime(2026, 12, 1, 12, tzinfo=UTC)
@@ -161,3 +173,46 @@ def test_linked_ticket_keeps_its_own_project_and_categories():
 def test_in_progress_ticket_outside_the_query_is_refreshed():
     s, t, *_ = sync(links={}, queried=[], tickets={70: {}}, doing=[70, 71])
     assert ids(t) == [70] and s.unreadable_tickets == []
+
+
+def test_whole_parts_that_could_not_be_read_are_named():
+    s, *_ = sync(list_repos=broken, tickets={70: {}}, queried=[70])
+    assert (s.incomplete, s.repos_read) == (["repositories of Core"], 0)
+    s, *_ = sync(list_pull_requests=broken)
+    assert (s.incomplete, s.repos_read) == (["PRs of Core/orders-api", "PRs of Core/legacy"], 0)
+    s, *_ = sync(query_work_item_ids=broken)
+    assert (s.incomplete, s.repos_read) == (["tickets of Core"], 2)
+    s, *_ = sync(fail_threads_for=2)
+    assert s.incomplete == [] and len(s.errors) == 1  # one PR is an item, not a part
+
+
+def test_configured_repo_that_does_not_exist_is_reported():
+    s, *_ = sync(replace(CFG, repos=["legacy", "oders-api"]))
+    assert s.incomplete == ["repository oders-api (AZURE_DEVOPS_REPOS)"] and "oders-api" in s.errors[0]
+
+
+def test_a_ticket_that_cannot_be_stored_is_unreadable_not_missing():
+    bad_date = {"Microsoft.VSTS.Scheduling.DueDate": "end of Q4"}
+    s, t, *_ = sync(tickets={42: bad_date, 43: {}})
+    assert ids(t) == [43] and s.unreadable_tickets == [42]  # the other ticket survives
+    assert len(s.errors) == 1 and "ticket 42" in s.errors[0]
+
+
+def test_a_failed_ticket_write_is_repaired_or_reported():
+    s, t, *_ = sync(fail_ticket_writes=1)
+    assert ids(t) == [42] and s.unreadable_tickets == []  # the linked one is fetched again
+    s, *_ = sync(fail_ticket_writes=2)
+    assert s.unreadable_tickets == [42]
+
+
+def test_forgotten_in_progress_tickets_are_counted_but_not_stored():
+    s, t, *_ = sync(old_doing=[500, 501])
+    assert s.old_doing_tickets == [500, 501] and ids(t) == [42, 43]
+
+
+def test_states_that_count_as_in_progress():
+    cats = {"Core": {"task|cooking": "InProgress", "task|new": "Proposed", "epic|dreaming": "InProgress"}}
+    assert sync(categories=cats)[3].seen_states == ["cooking"]
+    assert "active" in sync()[3].seen_states  # no categories: the name lists
+    own = replace(CFG, states=state_config({"DOING_STATES": "Building"}))
+    assert sync(own, categories=cats)[3].seen_states == ["building"]

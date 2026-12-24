@@ -34,6 +34,7 @@ class FakeAzure:
     def get_pr_work_item_ids(self, project, repo_id, pr_id): return [ID + 10] if self.linked and pr_id == ID + 1 else []
     def get_state_categories(self, project): return {}
     def query_work_item_ids(self, project, since, types): return [ID + 10, ID + 11]
+    def query_old_doing_ids(self, project, since, types, doing_states): return []
 
     def get_work_items(self, ids):
         # only test ids: the sync also refetches real in-progress tickets, which this fake must never answer for

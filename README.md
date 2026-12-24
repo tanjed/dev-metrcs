@@ -38,7 +38,7 @@ At `CHECK_TIME` (default 08:00, `CHECK_TZ` default Asia/Dhaka) the service syncs
 - tickets without points or a due date, if they are in progress or linked to an open PR;
 - tickets it could not read (deleted, or not visible to the PAT).
 
-PRs open longer than `CHECK_PR_MAX_AGE_DAYS` (default 45) are counted, not listed. If the sync or the post fails, it retries every 30 minutes and sends at most one failure notice per day.
+PRs open longer than `CHECK_MAX_AGE_DAYS` (default 45), and in-progress tickets unchanged for that long, are counted, not listed. If the sync or the post fails, it retries every 30 minutes and sends at most one failure notice per day. If a whole repository or project stays unreadable, the third try posts the list anyway and names what is missing. If the service starts after `CHECK_TIME` and today's message has not been posted, it posts right away.
 
 ```bash
 # See today's message without posting it (add ?dry_run=1), or run the check now (without it)
@@ -64,7 +64,7 @@ Then follow the printed steps and `cron/cron-job-org-setup.md` (or `cron/cloudfl
 
 ## Microsoft Teams webhook
 
-Create a Workflows webhook in Teams ("Post to a channel when a webhook request is received") and put its URL in `TEAMS_CHECK_WEBHOOK_URL`, in single quotes because it contains `&`. Try a test channel first. Then run `docker compose up -d azure-sync`.
+Create a Workflows webhook in Teams ("Post to a channel when a webhook request is received") and put its URL in `TEAMS_CHECK_WEBHOOK_URL`, in single quotes because it contains `&`. Do a dry run first (see above), then try a test channel. To apply the change, run `docker compose up -d azure-sync`.
 
 ## Troubleshooting
 
