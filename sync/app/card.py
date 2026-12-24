@@ -3,6 +3,7 @@
 Text from Azure goes into TextRuns, which Teams shows literally; TextBlocks would interpret markdown.
 """
 import json
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -10,14 +11,16 @@ from zoneinfo import ZoneInfo
 from .gaps import Gaps
 
 TITLE_MAX = 80
+COMMENT_MAX = 1000
 
 
 def encode(message: dict) -> bytes:
     return json.dumps(message, ensure_ascii=False).encode()
 
 
-def _message(body: list[dict]) -> dict:
-    card = {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.5", "msteams": {"width": "Full"}, "body": body}
+def _message(body: list[dict], *, entities: Sequence[dict] = (), actions: Sequence[dict] = ()) -> dict:
+    card = {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.5",
+            "msteams": {"width": "Full", **({"entities": list(entities)} if entities else {})}, "body": body, **({"actions": list(actions)} if actions else {})}
     return {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "contentUrl": None, "content": card}]}
 
 
@@ -117,3 +120,38 @@ def build_messages(gaps: Gaps, *, now: datetime, tz: str, max_age_days: int, unr
 def build_failure_message(*, now: datetime, tz: str, reason: str) -> dict:
     return _message([_title(_heading(now, tz)), _block("Today's ticket check could not run. It will retry every 30 minutes.", color="Attention"),
                      {"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": reason[:200]}]}])
+
+
+def _plain(name: str) -> str:
+    """Mentions only work in a TextBlock, which reads markdown and <at> tags."""
+    return re.sub(r"[<>\[\]()*_`~#|\\]", "", name).strip() or "someone"
+
+
+def _open(url: str | None) -> list[dict]:
+    return [{"type": "Action.OpenUrl", "title": "Open in Azure DevOps", "url": url}] if url else []
+
+
+def build_review_request(pr: dict, people: Sequence[tuple[str, str | None]]) -> dict:
+    """people: (name, sign-in address or None if unknown), freest first."""
+    names, entities = [], []
+    for name, address in people:
+        name = _plain(name)
+        if address:
+            entities.append({"type": "mention", "text": f"<at>{name}</at>", "mentioned": {"id": address, "name": name}})
+        names.append(f"<at>{name}</at>" if address else name)
+    return _message([
+        _title("PR ready for review"),
+        _row(pr["pr_id"], pr["url"], _short(pr["title"])),
+        {"type": "RichTextBlock", "inlines": [_run(f"{pr['author'] or 'unknown author'}  {pr['project']} / {pr['repo']}")]},
+        _block(f"{', '.join(names)}: could you review this?" if names else "Who can review this?"),
+    ], entities=entities, actions=_open(pr["url"]))
+
+
+def build_ticket_comment(ticket: dict, author: str | None, text: str, at: datetime) -> dict:
+    text = text if len(text) <= COMMENT_MAX else text[:COMMENT_MAX - 1] + "…"
+    return _message([
+        _title(f"New comment on {_plain(ticket['type'] or 'ticket')}"),
+        _row(ticket["id"], ticket["url"], _short(ticket["title"]), ticket["project"]),
+        {"type": "RichTextBlock", "inlines": [{**_run(author or "unknown author"), "weight": "Bolder"}]},
+        {"type": "RichTextBlock", "inlines": [_run(text or "(no text)")]},
+    ], actions=_open(ticket["url"]))

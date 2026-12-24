@@ -1,4 +1,4 @@
-"""The Azure DevOps REST calls we need (read only).
+"""The Azure DevOps REST calls we need. Only create_thread writes.
 
 Called directly because the official Python SDK cannot filter pull requests by date and drops the file paths of a change.
 """
@@ -12,14 +12,16 @@ import httpx
 from .mapping import COMMON, DUE_DATE_FIELD, POINT_FIELDS
 
 WORK_ITEM_FIELDS = ["System.Id", "System.TeamProject", "System.WorkItemType", "System.Title", "System.State", "System.AssignedTo", "System.CreatedDate", "System.ChangedDate",
-                    "System.IterationPath", *(COMMON + f for f in ("ActivatedDate", "ClosedDate", "ResolvedDate", "StateChangeDate")), *POINT_FIELDS]
+                    "System.IterationPath", "System.Tags", *(COMMON + f for f in ("ActivatedDate", "ClosedDate", "ResolvedDate", "StateChangeDate")), *POINT_FIELDS]
 TRANSIENT = {429, 500, 502, 503, 504}
 TRIES = 4
 PAGE = 100
 
 
 class AzureError(Exception):
-    pass
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 def existing_fields(wanted: list[str], available: list[str]) -> list[str]:
@@ -42,9 +44,9 @@ class Azure:
     def close(self) -> None:
         self._http.close()
 
-    def _call(self, path: str, params: dict | None = None, body: dict | None = None) -> dict:
+    def _call(self, path: str, params: dict | None = None, body: dict | None = None, tries: int = TRIES) -> dict:
         problem = ""
-        for attempt in range(1, TRIES + 1):
+        for attempt in range(1, tries + 1):
             try:
                 r = self._http.request("POST" if body else "GET", path, params={"api-version": "7.1", **(params or {})}, json=body)
             except httpx.TransportError as e:
@@ -57,10 +59,10 @@ class Azure:
                                      "(needs Code: Read and Work Items: Read)")
                 problem = f"HTTP {r.status_code}"
                 if r.status_code not in TRANSIENT:
-                    raise AzureError(f"{problem} for {path}: {r.text[:200]}")
-            if attempt < TRIES:
+                    raise AzureError(f"{problem} for {path}: {r.text[:200]}", r.status_code)
+            if attempt < tries:
                 self._sleep(0.5 * 2**attempt)
-        raise AzureError(f"{problem} for {path} after {TRIES} tries")
+        raise AzureError(f"{problem} for {path} after {tries} tries")
 
     def _list(self, path: str, params: dict | None = None) -> list:
         return self._call(path, params).get("value") or []
@@ -86,8 +88,24 @@ class Azure:
                     break
         return list(found.values())
 
+    def get_pull_request(self, pr_id: int) -> dict:
+        return self._call(f"_apis/git/pullrequests/{pr_id}")
+
+    def get_ticket_comments(self, project: str, ticket_id: int) -> list[dict]:
+        """The latest 200, newest first."""
+        r = self._call(f"{quote(project, safe='')}/_apis/wit/workItems/{ticket_id}/comments", {"api-version": "7.1-preview.4", "$top": 200, "order": "desc"})
+        return [c for c in r.get("comments") or [] if not c.get("isDeleted")]
+
     def get_threads(self, project: str, repo_id: str, pr_id: int) -> list[dict]:
         return self._list(f"{self._repo(project, repo_id)}/pullRequests/{pr_id}/threads")
+
+    def create_thread(self, project: str, repo_id: str, pr_id: int, content: str, path: str | None = None, line: int | None = None, closed: bool = False) -> int:
+        """Comment on a line, on a file, or on the whole PR. Not repeated on an error: the comment may have arrived."""
+        body = {"comments": [{"parentCommentId": 0, "content": content, "commentType": 1}], "status": 4 if closed else 1}
+        if path:
+            at = {"line": line, "offset": 1}
+            body["threadContext"] = {"filePath": "/" + path.lstrip("/"), **({"rightFileStart": at, "rightFileEnd": at} if line else {})}
+        return self._call(f"{self._repo(project, repo_id)}/pullRequests/{pr_id}/threads", body=body, tries=1)["id"]
 
     def count_changed_files(self, project: str, repo_id: str, pr_id: int) -> int:
         """PR size: distinct files in the latest iteration (Azure DevOps exposes no line counts)."""

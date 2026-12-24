@@ -1,5 +1,5 @@
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
@@ -29,12 +29,60 @@ class CheckConfig:
     max_age_days: int
 
 
+@dataclass(frozen=True)
+class CommentFilter:
+    """Every filter that is set must match; tickets listed by number always match. Nothing set = every ticket."""
+    types: frozenset[str]
+    projects: frozenset[str]
+    tags: frozenset[str]
+    tickets: frozenset[int]
+
+    def matches(self, *, id: int, type: str | None, project: str | None, tags: Collection[str] | None) -> bool:
+        """tags=None: not known yet, so do not judge by them."""
+        if id in self.tickets:
+            return True
+        if not (self.types or self.projects or self.tags):
+            return not self.tickets
+        return ((not self.types or (type or "").lower() in self.types) and (not self.projects or (project or "").lower() in self.projects)
+                and (not self.tags or tags is None or not self.tags.isdisjoint(t.lower() for t in tags)))
+
+
+@dataclass(frozen=True)
+class WatchConfig:
+    pr_webhook_url: str = field(repr=False)
+    comment_webhook_url: str = field(repr=False)
+    comment_filter: CommentFilter
+    reviewers: int
+    away: list[str]
+    ai_review: bool
+    write_pat: str = field(repr=False)  # empty = AI findings stay in our database
+
+    @property
+    def prs_on(self) -> bool:
+        return bool(self.pr_webhook_url) or self.ai_review
+
+    @property
+    def comments_on(self) -> bool:
+        return bool(self.comment_webhook_url)
+
+    @property
+    def ai_post(self) -> bool:
+        return bool(self.write_pat)
+
+
 def _csv(value: str | None) -> list[str]:
     return [x.strip() for x in (value or "").split(",") if x.strip()]
 
 
 def _get(env: Mapping[str, str], key: str, default: str) -> str:
     return (env.get(key) or "").strip() or default  # compose passes unset settings as empty strings
+
+
+def _switch(env: Mapping[str, str], key: str) -> bool:
+    value = _get(env, key, "0").lower()
+    if value not in ("0", "1", "true", "false", "yes", "no", "on", "off"):
+        raise ValueError(f'{key} must be 1 or 0, got "{value}"')
+    return value in ("1", "true", "yes", "on")
 
 
 def _need(env: Mapping[str, str], key: str) -> str:
@@ -69,3 +117,35 @@ def load_check_config(env: Mapping[str, str]) -> CheckConfig:
     except (KeyError, ValueError, OSError):
         raise ValueError(f'CHECK_TZ is not a known timezone: "{tz}"') from None
     return CheckConfig(time, tz, _get(env, "TEAMS_CHECK_WEBHOOK_URL", ""), int(_get(env, "CHECK_MAX_AGE_DAYS", "45")))
+
+
+def load_watch_config(env: Mapping[str, str]) -> WatchConfig:
+    def names(key: str) -> frozenset[str]:
+        return frozenset(x.lower() for x in _csv(env.get(key)))
+    review, post = _switch(env, "AI_REVIEW"), _switch(env, "AI_REVIEW_POST")
+    return WatchConfig(
+        pr_webhook_url=_get(env, "TEAMS_PR_WEBHOOK_URL", ""), comment_webhook_url=_get(env, "TEAMS_COMMENT_WEBHOOK_URL", ""),
+        comment_filter=CommentFilter(names("COMMENT_TYPES"), names("COMMENT_PROJECTS"), names("COMMENT_TAGS"), frozenset(int(x.lstrip("#")) for x in _csv(env.get("COMMENT_TICKETS")))),
+        reviewers=int(_get(env, "REVIEWERS_PER_PR", "2")), away=_csv(env.get("REVIEWERS_AWAY")),
+        ai_review=review, write_pat=_need(env, "AZURE_DEVOPS_WRITE_PAT") if review and post else "",
+    )
+
+
+@dataclass(frozen=True)
+class AiConfig:
+    review: bool
+    grading: bool
+    model: str
+    grading_model: str
+    effort: str
+    max_per_day: int
+    max_tokens: int  # per review
+
+
+def load_ai_config(env: Mapping[str, str]) -> AiConfig:
+    model = _get(env, "AI_MODEL", "anthropic:claude-opus-5-6")
+    cfg = AiConfig(_switch(env, "AI_REVIEW"), _switch(env, "AI_GRADING"), model, _get(env, "AI_GRADING_MODEL", model), _get(env, "AI_EFFORT", "high"),
+                   int(_get(env, "AI_REVIEW_MAX_PER_DAY", "30")), int(_get(env, "AI_REVIEW_MAX_TOKENS", "3000000")))
+    if cfg.review or cfg.grading:
+        _need(env, "ANTHROPIC_API_KEY")
+    return cfg

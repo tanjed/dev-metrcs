@@ -1,0 +1,81 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
+
+from app.grading import Grader, build_grader, load_rubric, scrub
+
+NOW = datetime(2026, 12, 24, 5, tzinfo=UTC)
+CONFIG = Path(__file__).parents[2] / "config"
+RUBRIC = load_rubric(CONFIG / "review_rubric.yaml")
+
+
+def test_scrub_removes_code_links_addresses_and_names():
+    text = "Hi Ann Bee, see https://x.y/z?a=1 or a.b@c.com 10.0.0.1 @<1A2B-3C> @karim\n```sql\nSELECT secret\n``` why?"
+    assert scrub(text, ["Ann Bee"]) == "Hi [NAME], see [URL] or [EMAIL] [IP] [MENTION] [MENTION] [CODE_BLOCK] why?"
+    assert len(scrub("x" * 9000, [])) == 2000
+
+
+def test_rubric_is_read_from_the_shared_file():
+    assert RUBRIC.weights == {"L0": 0, "L1": 1, "L2": 2, "L3": 3, "L4": 5} and "security" in RUBRIC.tags
+
+
+def comment(id, author="Karim", pr=5, body="This leaks a connection", pr_author="Rahim"):
+    return {"pr_id": pr, "thread_id": 1, "comment_id": id, "author": author, "body": body, "pr_author": pr_author, "files_changed": 3, "status": "OPEN"}
+
+
+class Store:
+    def __init__(self, *rows): self.rows, self.grades = list(rows), []
+    def ungraded_comments(self, since, limit): return self.rows[:limit]
+    def add_grades(self, rows): self.grades += rows
+
+
+def grader(store, answer, seen=None):
+    def call(messages, info):
+        if seen is not None: seen.append((str(messages), info.instructions))
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"grades": answer})])
+    return Grader(store=store, agent=build_grader(FunctionModel(call), (CONFIG / "grade_prompt.md").read_text(), RUBRIC), rubric=RUBRIC, model="m", now=lambda: NOW, log=lambda m: None)
+
+
+def grade(id, tier="L4", tags=("correctness",)): return {"id": id, "tier": tier, "tags": list(tags), "rationale": "Points at a leak."}
+
+
+def test_grades_are_stored_with_their_weight():
+    store = Store(comment(1), comment(2, body="LGTM"))
+    assert grader(store, [grade("c1"), grade("c2", "L0", [])]).run() == 2
+    assert [(g["comment_id"], g["tier"], g["weight"]) for g in store.grades] == [(1, "L4", 5), (2, "L0", 0)]
+    assert store.grades[0]["tags"] == "correctness" and store.grades[0]["graded_at"] == NOW
+
+
+def test_people_and_numbers_are_not_sent():
+    seen = []
+    grader(Store(comment(8123, body="Rahim should ask Karim")), [grade("c1")], seen).run()
+    messages, instructions = seen[0]
+    assert "Karim" not in messages and "Rahim" not in messages and "8123" not in messages
+    assert "L4" in instructions and "race condition" in instructions
+
+
+def test_unknown_or_missing_ids_and_bots():
+    store = Store(comment(1), comment(2), comment(3, author="Build Pipeline"))
+    assert grader(store, [grade("c1"), grade("c9"), grade("c1", "L1")]).run() == 1
+    assert [g["comment_id"] for g in store.grades] == [1]
+
+
+def test_unknown_tags_are_left_out():
+    store = Store(comment(1))
+    grader(store, [grade("c1", tags=["correctness", "made-up"])]).run()
+    assert store.grades[0]["tags"] == "correctness"
+
+
+def test_one_failing_pr_does_not_stop_the_others():
+    store = Store(comment(1, pr=5), comment(2, pr=6))
+    g = grader(store, [grade("c1")])
+    real, calls = g._grade, []
+    def flaky(rows):
+        calls.append(rows)
+        if len(calls) == 1: raise ConnectionError("overloaded")
+        return real(rows)
+    g._grade = flaky
+    assert g.run() == 1 and store.grades[0]["pr_id"] == 6

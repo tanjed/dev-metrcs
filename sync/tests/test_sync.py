@@ -216,3 +216,15 @@ def test_states_that_count_as_in_progress():
     assert "active" in sync()[3].seen_states  # no categories: the name lists
     own = replace(CFG, states=state_config({"DOING_STATES": "Building"}))
     assert sync(own, categories=cats)[3].seen_states == ["building"]
+
+
+def test_people_are_stored_with_their_address_for_teams_mentions():
+    class Azure(FakeAzure):
+        def list_pull_requests(self, project, repo, since):
+            prs = super().list_pull_requests(project, repo, since)
+            for p in prs:
+                p["createdBy"] = {**p["createdBy"], "uniqueName": "Alice@Acme.com" if p["pullRequestId"] == 1 else "vstfs:///Framework/x"}
+            return prs
+    db = FakeDb()
+    run_sync(Azure(), db, CFG, now=NOW, log=lambda m: None)
+    assert db.tables["person"] == [{"unique_name": "alice@acme.com", "name": "Alice", "seen_at": NOW}]

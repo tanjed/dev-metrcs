@@ -104,3 +104,36 @@ def test_every_number_links_to_azure():
 def test_unread_parts_are_named_and_never_all_clear():
     got = lines(build(unread=["PRs of P/bus", "tickets of Q"]))
     assert got == [TITLE, "Warning: could not read PRs of P/bus, tickets of Q. This list is incomplete."]
+
+
+def request(people, **o):
+    from app.card import build_review_request
+    return build_review_request({**pr(5, title="Fix *rounding*"), "repo": "shop", "project": "Core", "files_changed": 0, **o}, people)["attachments"][0]["content"]
+
+
+def test_review_request_mentions_people_by_address():
+    card = request([("Ann B", "ann@acme.com"), ("Bo", None)])
+    assert card["msteams"]["entities"] == [{"type": "mention", "text": "<at>Ann B</at>", "mentioned": {"id": "ann@acme.com", "name": "Ann B"}}]
+    assert card["msteams"]["width"] == "Full"
+    ask = [b for b in card["body"] if "<at>" in b.get("text", "")][0]["text"]
+    assert ask == "<at>Ann B</at>, Bo: could you review this?"
+    assert "Fix *rounding*" in [text(b) for b in card["body"]][1]
+    assert card["actions"][0]["url"] == "https://x/pr/5"
+
+
+def test_a_name_cannot_break_out_of_the_mention_or_add_markdown():
+    card = request([("</at>[x](http://evil)<at>", "a@b.c"), ("[y](http://evil)", None)])
+    ask = [b for b in card["body"] if "<at>" in b.get("text", "")][0]["text"]
+    assert ask.count("<at>") == 1 and "](" not in ask
+
+
+def test_nobody_free_still_asks_for_a_review():
+    assert "Who can review this?" in [text(b) for b in request([])["body"]]
+
+
+def test_ticket_comment_card():
+    from app.card import build_ticket_comment
+    card = build_ticket_comment(tk(7, type="Bug", project="Core"), "Karim", "a" * 3000 + "\n**b**", NOW)["attachments"][0]["content"]
+    shown = [text(b) for b in card["body"]]
+    assert shown[0] == "New comment on Bug" and "#7  Invoice totals  Core" in shown[1] and shown[2].startswith("Karim")
+    assert len(shown[3]) <= 1000 and card["body"][3]["type"] == "RichTextBlock"

@@ -108,3 +108,44 @@ def test_state_categories_and_linked_ids():
     types = [{"name": "Bug", "states": [{"name": "Approved", "category": "Proposed"}]}, {"name": "X"}]
     assert client(lambda req: ok(types)).get_state_categories("P") == {"bug|approved": "Proposed"}
     assert client(lambda req: ok([{"id": "42"}])).get_pr_work_item_ids("P", "r", 1) == [42]
+
+
+def test_errors_carry_the_http_status():
+    with pytest.raises(AzureError) as e:
+        client(lambda req: httpx.Response(404, json={})).get_pull_request(5)
+    assert e.value.status == 404
+
+
+def test_pull_request_by_id_and_ticket_comments_newest_first():
+    def handler(req):
+        if "/pullrequests/5" in req.url.path:
+            return httpx.Response(200, json={"pullRequestId": 5})
+        assert req.url.path == "/Acme/My Proj/_apis/wit/workItems/7/comments"
+        assert (req.url.params["api-version"], req.url.params["order"]) == ("7.1-preview.4", "desc")
+        return httpx.Response(200, json={"comments": [{"id": 2}, {"id": 1, "isDeleted": True}]})
+    assert client(handler).get_pull_request(5) == {"pullRequestId": 5}
+    assert client(handler).get_ticket_comments("My Proj", 7) == [{"id": 2}]
+
+
+def test_create_thread_on_a_line_on_a_file_and_general():
+    sent = []
+
+    def handler(req):
+        assert req.method == "POST" and req.url.path == "/Acme/P/_apis/git/repositories/r/pullRequests/5/threads"
+        sent.append(json.loads(req.content))
+        return httpx.Response(200, json={"id": 77})
+    c = client(handler)
+    assert c.create_thread("P", "r", 5, "hello", "src/a.py", 3) == 77
+    c.create_thread("P", "r", 5, "hello", "src/a.py")
+    c.create_thread("P", "r", 5, "done", closed=True)
+    assert sent[0]["threadContext"] == {"filePath": "/src/a.py", "rightFileStart": {"line": 3, "offset": 1}, "rightFileEnd": {"line": 3, "offset": 1}}
+    assert sent[0]["status"] == 1 and sent[0]["comments"] == [{"parentCommentId": 0, "content": "hello", "commentType": 1}]
+    assert sent[1]["threadContext"] == {"filePath": "/src/a.py"}
+    assert "threadContext" not in sent[2] and sent[2]["status"] == 4
+
+
+def test_a_failed_comment_is_not_sent_again_right_away():
+    calls = []
+    with pytest.raises(AzureError):
+        client(lambda req: calls.append(1) or httpx.Response(503)).create_thread("P", "r", 5, "hello")
+    assert len(calls) == 1  # it may have arrived; the poster looks before trying again

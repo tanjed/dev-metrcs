@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from .azure import Azure
 from .config import Config
 from .db import Db
-from .mapping import first_review_at, map_comments, map_pr, map_work_item, review_votes
+from .mapping import first_review_at, map_comments, map_pr, map_work_item, person_row, review_votes
 
 
 @dataclass
@@ -38,12 +38,17 @@ def run_sync(azure: Azure, db: Db, cfg: Config, now: datetime | None = None, log
     repo_names: set[str] = set()
     categories: dict[str, dict] = {}
     types = {t.lower() for t in cfg.ticket_types}
+    people: dict[str, dict] = {}
 
     def fail(message: str, part: str | None = None) -> None:
         result.errors.append(message)
         if part:
             result.incomplete.append(part)
         log("ERROR " + message)
+
+    def meet(identity: dict | None) -> None:
+        if row := person_row(identity, now):
+            people[row["unique_name"]] = row
 
     def categories_of(project: str) -> dict:
         if project not in categories:
@@ -69,6 +74,7 @@ def run_sync(azure: Azure, db: Db, cfg: Config, now: datetime | None = None, log
                 fail(f"ticket {wi['id']}: {e}")
                 continue
             done.add(wi["id"])
+            meet(f.get("System.AssignedTo"))
             if row:
                 rows.append({**row, "synced_at": now})
         db.upsert("work_item", rows)
@@ -86,6 +92,8 @@ def run_sync(azure: Azure, db: Db, cfg: Config, now: datetime | None = None, log
         try:
             threads = azure.get_threads(project, repo["id"], pr_id)
             comments = map_comments(pr_id, threads)
+            for identity in (raw.get("createdBy"), *(c.get("author") for t in threads for c in t.get("comments") or [])):
+                meet(identity)
             files = azure.count_changed_files(project, repo["id"], pr_id)
             ids = azure.get_pr_work_item_ids(project, repo["id"], pr_id)
             author = (raw.get("createdBy") or {}).get("displayName")
@@ -142,6 +150,8 @@ def run_sync(azure: Azure, db: Db, cfg: Config, now: datetime | None = None, log
     except Exception as e:
         fail(f"linked and in-progress tickets: {e}", "linked and in-progress tickets")
     result.unreadable_tickets = sorted(linked - handled)
+    if people:
+        db.upsert("person", list(people.values()))
 
     log(f"sync done: {result.prs} PRs, {result.comments} comments, {result.work_items} work items, {len(result.errors)} errors")
     return result

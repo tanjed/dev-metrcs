@@ -25,6 +25,7 @@ TABLES = {
     "pr_comment": _table("pr_id thread_id comment_id", "pr_id thread_id comment_id author created_at body"),
     "pr_label": _table("pr_id label", "pr_id label"),
     "work_item": _table("id", "id project type title assignee state state_category created_at activated_at closed_at points due_date iteration changed_at url synced_at"),
+    "person": _table("unique_name", "unique_name name seen_at"),
     "work_item_pr": _table("work_item_id pr_id", "work_item_id pr_id"),
 }
 

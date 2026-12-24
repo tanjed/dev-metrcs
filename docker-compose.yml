@@ -1,4 +1,5 @@
-# PR review report stack: MySQL (synced Azure DevOps data), azure-sync (sync + daily ticket check to Teams), Grafana.
+# Engineering effort platform: MySQL (synced Azure DevOps data), azure-sync (sync, daily ticket check, PR and comment messages), Grafana.
+# Optional, started by COMPOSE_PROFILES in .env: hooks (receives Azure webhooks) and ai-worker (AI review and comment grading).
 # Per-OS data paths and port bindings live in docker/docker-compose.{mac,linux}.yml, enabled by COMPOSE_FILE in .env.
 
 name: pr-report
@@ -17,7 +18,9 @@ services:
       --skip-log-bin
 
   azure-sync:
-    build: ./sync
+    build:
+      context: ./sync
+      target: app
     image: pr-azure-sync:local
     restart: always
     # no published port; call it with: docker compose exec azure-sync python -c ... (see README)
@@ -35,6 +38,69 @@ services:
       CHECK_TZ: "${CHECK_TZ:-Asia/Dhaka}"
       CHECK_MAX_AGE_DAYS: "${CHECK_MAX_AGE_DAYS:-45}"
       TEAMS_CHECK_WEBHOOK_URL: "${TEAMS_CHECK_WEBHOOK_URL:-}"
+      TEAMS_PR_WEBHOOK_URL: "${TEAMS_PR_WEBHOOK_URL:-}"
+      REVIEWERS_PER_PR: "${REVIEWERS_PER_PR:-2}"
+      REVIEWERS_AWAY: "${REVIEWERS_AWAY:-}"
+      TEAMS_COMMENT_WEBHOOK_URL: "${TEAMS_COMMENT_WEBHOOK_URL:-}"
+      COMMENT_TYPES: "${COMMENT_TYPES:-}"
+      COMMENT_PROJECTS: "${COMMENT_PROJECTS:-}"
+      COMMENT_TAGS: "${COMMENT_TAGS:-}"
+      COMMENT_TICKETS: "${COMMENT_TICKETS:-}"
+      AI_REVIEW: "${AI_REVIEW:-0}"
+      AI_REVIEW_POST: "${AI_REVIEW_POST:-0}"
+      AZURE_DEVOPS_WRITE_PAT: "${AZURE_DEVOPS_WRITE_PAT:-}"
+      MYSQL_HOST: mysql
+      MYSQL_USER: "${MYSQL_USER:-merico}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:-merico}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-lake}"
+      TZ: UTC
+    depends_on:
+      - mysql
+
+  # The only service meant to be reachable from the internet (behind HTTPS). It has no Azure token and only stores event ids.
+  hooks:
+    image: pr-azure-sync:local
+    pull_policy: never
+    profiles: [hooks]
+    restart: always
+    command: ["uvicorn", "app.hooks:build", "--factory", "--host", "0.0.0.0", "--port", "8098", "--no-access-log"]
+    ports:
+      - ${HOOKS_BIND_ADDR:-127.0.0.1}:8098:8098
+    environment:
+      HOOK_SECRET: "${HOOK_SECRET:-}"
+      MYSQL_HOST: mysql
+      MYSQL_USER: "${MYSQL_USER:-merico}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:-merico}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-lake}"
+      TZ: UTC
+    depends_on:
+      - mysql
+      - azure-sync
+
+  # Sends code (AI_REVIEW) and scrubbed review comments (AI_GRADING) to the AI provider. Never gets the write token.
+  ai-worker:
+    build:
+      context: ./sync
+      target: ai
+    image: pr-ai-worker:local
+    profiles: [ai]
+    restart: unless-stopped
+    volumes:
+      - ai-cache:/cache
+      - ./skills:/files/skills:ro
+      - ./config:/files/config:ro
+    environment:
+      AZURE_DEVOPS_ORG: "${AZURE_DEVOPS_ORG:-}"
+      AZURE_DEVOPS_PROJECTS: "${AZURE_DEVOPS_PROJECTS:-}"
+      AZURE_DEVOPS_PAT: "${AZURE_DEVOPS_PAT:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      AI_REVIEW: "${AI_REVIEW:-0}"
+      AI_GRADING: "${AI_GRADING:-0}"
+      AI_MODEL: "${AI_MODEL:-}"
+      AI_GRADING_MODEL: "${AI_GRADING_MODEL:-}"
+      AI_EFFORT: "${AI_EFFORT:-}"
+      AI_REVIEW_MAX_PER_DAY: "${AI_REVIEW_MAX_PER_DAY:-}"
+      AI_REVIEW_MAX_TOKENS: "${AI_REVIEW_MAX_TOKENS:-}"
       MYSQL_HOST: mysql
       MYSQL_USER: "${MYSQL_USER:-merico}"
       MYSQL_PASSWORD: "${MYSQL_PASSWORD:-merico}"
@@ -70,4 +136,5 @@ services:
 
 volumes:
   mysql-storage:
+  ai-cache:
   grafana-data:

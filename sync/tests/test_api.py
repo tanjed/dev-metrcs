@@ -27,3 +27,17 @@ def test_crashed_sync_is_a_500_with_the_reason():
     def boom(): raise ValueError("AZURE_DEVOPS_PAT is not set")
     r = TestClient(create_app(sync=boom, daily=FakeDaily())).post("/sync")
     assert r.status_code == 500 and r.json() == {"ok": False, "errors": ["AZURE_DEVOPS_PAT is not set"]}
+
+
+def test_background_jobs_run_on_their_own_and_stop_with_the_app():
+    import threading
+    ran = threading.Event()
+    with TestClient(create_app(sync=None, daily=FakeDaily(), jobs=[(ran.set, 60)])):
+        assert ran.wait(2)
+
+
+def test_the_service_starts_with_every_new_setting_empty(monkeypatch):
+    from app.main import build
+    for key in ("TEAMS_PR_WEBHOOK_URL", "TEAMS_COMMENT_WEBHOOK_URL", "AI_REVIEW", "AI_REVIEW_POST", "AZURE_DEVOPS_WRITE_PAT", "REVIEWERS_PER_PR", "COMMENT_TICKETS"):
+        monkeypatch.setenv(key, "")
+    assert build().title

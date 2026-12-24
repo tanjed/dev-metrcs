@@ -1,0 +1,654 @@
+{
+  "uid": "effort",
+  "title": "Developer effort",
+  "description": "Weight of finished tickets and quality of review work. Change the time range at the top right.",
+  "tags": [
+    "pr-report"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "pr-report"
+      ],
+      "title": "Dashboards",
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link",
+      "tooltip": "",
+      "url": ""
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**How to read this.** Points show how much weight finished tickets carried; the review columns show effort spent on other people's PRs. The two are kept apart on purpose, and people are listed by name, not ranked.\n\n**What it cannot see:** pairing, mentoring, meetings, incidents, design work, approvals without a comment. *Done without points* is work the points miss. *Review quality* is an AI's judgement (0 = no content, 5 = found a real bug) and stays empty below 3 graded comments; check it in the last table before drawing conclusions."
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Effort per developer",
+      "description": "In hand = in progress now and changed in the last 45 days. The other columns use the time range. Strong comments = code quality or critical finds. Review effort = sum of the comment weights in config/review_rubric.yaml. Click a header to sort.",
+      "datasource": {
+        "type": "mysql",
+        "uid": "pr-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "pr-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT d.dev AS Developer, COALESCE(t.points,0) AS `Points done`, COALESCE(t.done,0) AS `Tickets done`, COALESCE(t.nopoints,0) AS `Done without points`, COALESCE(h.points,0) AS `Points in hand`, COALESCE(h.n,0) AS `Tickets in hand`, COALESCE(r.prs,0) AS `PRs reviewed`, COALESCE(r.comments,0) AS `Review comments`, COALESCE(r.graded,0) AS Graded, COALESCE(r.strong,0) AS `Strong comments`, IF(r.graded >= 3, r.quality, NULL) AS `Review quality (0-5)`, COALESCE(r.effort,0) AS `Review effort`\nFROM (SELECT dev FROM (SELECT author AS dev FROM pr UNION SELECT assignee FROM work_item UNION SELECT author FROM pr_comment) u WHERE dev IS NOT NULL AND dev <> '' AND NOT REGEXP_LIKE(dev, '(bot|pipeline|dependabot|renovate|microsoft.visualstudio|project collection build service)', 'i')) d\nLEFT JOIN (SELECT assignee, SUM(points) AS points, COUNT(*) AS done, SUM(points IS NULL) AS nopoints FROM work_item WHERE state_category='DONE' AND $__timeFilter(closed_at) GROUP BY assignee) t ON t.assignee=d.dev\nLEFT JOIN (SELECT assignee, SUM(points) AS points, COUNT(*) AS n FROM work_item WHERE state_category='DOING' AND changed_at >= UTC_TIMESTAMP() - INTERVAL 45 DAY GROUP BY assignee) h ON h.assignee=d.dev\nLEFT JOIN (SELECT c.author, COUNT(DISTINCT c.pr_id) AS prs, COUNT(*) AS comments, COUNT(g.tier) AS graded, SUM(g.tier IN ('L3','L4')) AS strong, ROUND(AVG(g.weight),1) AS quality, SUM(g.weight) AS effort FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id LEFT JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) GROUP BY c.author) r ON r.author=d.dev\nWHERE COALESCE(t.done,0)+COALESCE(h.n,0)+COALESCE(r.comments,0) > 0\nORDER BY d.dev",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "barchart",
+      "title": "Points finished",
+      "description": "Tickets without points are not in this chart; see Done without points above.",
+      "datasource": {
+        "type": "mysql",
+        "uid": "pr-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "pr-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT assignee AS Developer, SUM(IF(type='Bug',points,0)) AS Bugs, SUM(IF(type<>'Bug',points,0)) AS `Tasks and stories` FROM work_item WHERE state_category='DONE' AND points IS NOT NULL AND assignee IS NOT NULL AND $__timeFilter(closed_at) GROUP BY assignee ORDER BY assignee",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisSoftMin": 0
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Bugs"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tasks and stories"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "stacking": "normal",
+        "xField": "Developer",
+        "showValue": "auto",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "barchart",
+      "title": "Review comments by quality",
+      "description": "Graded comments on other people's PRs. Empty until AI_GRADING is on.",
+      "datasource": {
+        "type": "mysql",
+        "uid": "pr-mysql"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "pr-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.author AS Developer, SUM(g.tier='L4') AS `Critical find`, SUM(g.tier='L3') AS `Code quality`, SUM(g.tier='L2') AS `Question`, SUM(g.tier='L1') AS `Nitpick`, SUM(g.tier='L0') AS `No content` FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) GROUP BY c.author ORDER BY c.author",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisSoftMin": 0
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Critical find"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Code quality"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Question"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "light-blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Nitpick"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "super-light-orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No content"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "stacking": "normal",
+        "xField": "Developer",
+        "showValue": "auto",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Finished tickets by weight",
+      "description": "Heaviest first; tickets without points are at the end.",
+      "datasource": {
+        "type": "mysql",
+        "uid": "pr-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "pr-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT id AS Ticket, title AS Title, type AS Type, assignee AS Developer, points AS Points, ROUND(TIMESTAMPDIFF(HOUR,activated_at,closed_at)/24,1) AS `Days in progress`, closed_at AS Done, url FROM work_item WHERE state_category='DONE' AND $__timeFilter(closed_at) ORDER BY points IS NULL, points DESC, closed_at DESC LIMIT 500",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ticket"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Azure DevOps",
+                    "url": "${__data.fields.url}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "url"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true,
+                  "legend": true,
+                  "tooltip": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Review queue",
+      "description": "Open PRs that are ready for review, from the last 45 days. AI review: NEW = waiting, DONE = finished, POSTED = comments are on the PR.",
+      "datasource": {
+        "type": "mysql",
+        "uid": "pr-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "pr-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT p.pr_id AS PR, p.title AS Title, p.author AS Author, p.repo AS Repository, ROUND(TIMESTAMPDIFF(MINUTE,COALESCE(IF(q.baseline,NULL,q.seen_at),p.created_at),UTC_TIMESTAMP())/60,1) AS `Hours waiting`, a.names AS `Asked to review`, IF(p.first_review_at IS NULL,'no','yes') AS `Reviewed by a person`, COALESCE(j.state,'-') AS `AI review`, f.n AS `AI findings`, j.note AS `AI note`, p.url FROM pr p LEFT JOIN pr_ready q ON q.pr_id=p.pr_id LEFT JOIN review_job j ON j.pr_id=p.pr_id LEFT JOIN (SELECT pr_id, GROUP_CONCAT(name ORDER BY name SEPARATOR ', ') AS names FROM review_request GROUP BY pr_id) a ON a.pr_id=p.pr_id LEFT JOIN (SELECT pr_id, COUNT(*) AS n FROM review_finding GROUP BY pr_id) f ON f.pr_id=p.pr_id WHERE p.status='OPEN' AND p.is_draft=0 AND p.created_at >= UTC_TIMESTAMP() - INTERVAL 45 DAY ORDER BY p.first_review_at IS NOT NULL, `Hours waiting` DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PR"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Azure DevOps",
+                    "url": "${__data.fields.url}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "url"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true,
+                  "legend": true,
+                  "tooltip": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "AI review findings",
+      "description": "Empty until AI_REVIEW is on.",
+      "datasource": {
+        "type": "mysql",
+        "uid": "pr-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "pr-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT f.pr_id AS PR, f.severity AS Severity, f.title AS Finding, CONCAT(f.path, IF(f.line IS NULL,'',CONCAT(':',f.line))) AS Place, f.body AS Details, IF(f.thread_id IS NULL,'no','yes') AS `On the PR`, j.finished_at AS Reviewed, p.url FROM review_finding f JOIN review_job j ON j.pr_id=f.pr_id LEFT JOIN pr p ON p.pr_id=f.pr_id WHERE $__timeFilter(j.finished_at) ORDER BY FIELD(f.severity,'critical','major','minor'), j.finished_at DESC LIMIT 500",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PR"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Azure DevOps",
+                    "url": "${__data.fields.url}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "url"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true,
+                  "legend": true,
+                  "tooltip": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Graded review comments",
+      "description": "Every grade with its reason, so that anyone can check or question it.",
+      "datasource": {
+        "type": "mysql",
+        "uid": "pr-mysql"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "pr-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.pr_id AS PR, c.author AS Reviewer, LEFT(c.body,500) AS Comment, g.tier AS Tier, g.tags AS Tags, g.rationale AS Why, c.created_at AS Written, rp.url AS url FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) ORDER BY c.created_at DESC LIMIT 500",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PR"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Azure DevOps",
+                    "url": "${__data.fields.url}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "url"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true,
+                  "legend": true,
+                  "tooltip": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

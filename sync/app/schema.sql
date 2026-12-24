@@ -60,3 +60,76 @@ CREATE TABLE IF NOT EXISTS job_run (
   job VARCHAR(64) NOT NULL PRIMARY KEY,
   last_day DATE NOT NULL
 );
+CREATE TABLE IF NOT EXISTS person (
+  unique_name VARCHAR(200) NOT NULL PRIMARY KEY,
+  name VARCHAR(200) NOT NULL,
+  seen_at DATETIME(3) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_mark (
+  name VARCHAR(64) NOT NULL PRIMARY KEY,
+  at DATETIME(3) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hook_event (
+  event_id VARCHAR(100) NOT NULL PRIMARY KEY,
+  kind VARCHAR(16) NOT NULL,
+  ref_id BIGINT NOT NULL,
+  state VARCHAR(8) NOT NULL DEFAULT 'NEW',
+  attempts INT NOT NULL DEFAULT 0,
+  received_at DATETIME(3) NOT NULL,
+  next_try_at DATETIME(3) NOT NULL,
+  note VARCHAR(300) NULL,
+  KEY idx_he_state (state, next_try_at)
+);
+CREATE TABLE IF NOT EXISTS pr_ready (
+  pr_id BIGINT NOT NULL PRIMARY KEY,
+  seen_at DATETIME(3) NOT NULL,
+  baseline TINYINT(1) NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS review_request (
+  pr_id BIGINT NOT NULL,
+  name VARCHAR(200) NOT NULL,
+  asked_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (pr_id, name)
+);
+CREATE TABLE IF NOT EXISTS comment_sent (
+  comment_id BIGINT NOT NULL PRIMARY KEY,
+  sent_at DATETIME(3) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_job (
+  pr_id BIGINT NOT NULL PRIMARY KEY,
+  state VARCHAR(8) NOT NULL DEFAULT 'NEW',
+  attempts INT NOT NULL DEFAULT 0,
+  created_at DATETIME(3) NOT NULL,
+  started_at DATETIME(3) NULL,
+  finished_at DATETIME(3) NULL,
+  posted_at DATETIME(3) NULL,
+  summary TEXT NULL,
+  note VARCHAR(300) NULL,
+  model VARCHAR(100) NULL,
+  input_tokens BIGINT NULL,
+  output_tokens BIGINT NULL,
+  KEY idx_rj_state (state)
+);
+CREATE TABLE IF NOT EXISTS review_finding (
+  pr_id BIGINT NOT NULL,
+  n INT NOT NULL,
+  path VARCHAR(1000) NOT NULL,
+  line INT NULL,
+  severity VARCHAR(16) NOT NULL,
+  title VARCHAR(300) NOT NULL,
+  body TEXT NOT NULL,
+  thread_id BIGINT NULL,
+  PRIMARY KEY (pr_id, n)
+);
+CREATE TABLE IF NOT EXISTS comment_grade (
+  pr_id BIGINT NOT NULL,
+  thread_id BIGINT NOT NULL,
+  comment_id BIGINT NOT NULL,
+  tier VARCHAR(4) NOT NULL,
+  weight DECIMAL(5,2) NOT NULL,
+  tags VARCHAR(200) NOT NULL,
+  rationale VARCHAR(500) NOT NULL,
+  model VARCHAR(100) NOT NULL,
+  graded_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (pr_id, thread_id, comment_id)
+);

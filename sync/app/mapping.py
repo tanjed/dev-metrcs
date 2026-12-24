@@ -9,6 +9,8 @@ COMMON = "Microsoft.VSTS.Common."
 POINT_FIELDS = [SCHEDULING + f for f in ("StoryPoints", "Effort", "Size")]  # Agile, Scrum, CMMI templates
 DUE_DATE_FIELD = SCHEDULING + "DueDate"
 
+AI_FOOTER = "_Automated AI review. Check it before acting on it._"  # ends every comment we post, so that it never counts as a person's review
+
 PR_STATUS = {"active": "OPEN", "abandoned": "CLOSED", "completed": "MERGED"}
 CATEGORY = {"proposed": "TODO", "inprogress": "DOING", "resolved": "DONE", "completed": "DONE", "removed": None}
 
@@ -55,11 +57,17 @@ def _name(identity: dict | None) -> str | None:
     return (identity or {}).get("displayName") or None
 
 
+def person_row(identity: dict | None, seen_at: datetime) -> dict | None:
+    """Name and sign-in address, which Teams needs for a mention. None for build and service accounts."""
+    name, address = _name(identity), ((identity or {}).get("uniqueName") or "").lower()
+    return {"unique_name": address, "name": name, "seen_at": seen_at} if name and "@" in address and "/" not in address and "\\" not in address else None
+
+
 def _branch(ref: str | None) -> str:
     return (ref or "").removeprefix("refs/heads/")
 
 
-def _web(org: str, project: str) -> str:
+def web(org: str, project: str) -> str:
     return f"https://dev.azure.com/{quote(org, safe='')}/{quote(project, safe='')}"
 
 
@@ -74,7 +82,7 @@ def map_pr(pr: dict, project: str, org: str, files_changed: int = 0, first_revie
         "status": status, "is_draft": 1 if pr.get("isDraft") else 0,
         "created_at": parse_date(pr.get("creationDate")), "first_review_at": first_review,
         "merged_at": closed if status == "MERGED" else None, "closed_at": closed,
-        "files_changed": files_changed, "url": f"{_web(org, project)}/_git/{quote(repo, safe='')}/pullrequest/{pr_id}",
+        "files_changed": files_changed, "url": f"{web(org, project)}/_git/{quote(repo, safe='')}/pullrequest/{pr_id}",
     }
     return row, [{"pr_id": pr_id, "label": label["name"]} for label in pr.get("labels") or [] if label.get("name")]
 
@@ -86,6 +94,7 @@ def map_comments(pr_id: int, threads: list[dict] | None) -> list[dict]:
         for t in threads or [] if not t.get("isDeleted")
         for c in t.get("comments") or []
         if not c.get("isDeleted") and str(c.get("commentType")).lower() != "system" and (c.get("content") or "").strip()
+        and not c["content"].rstrip().endswith(AI_FOOTER)
     ]
 
 
@@ -121,5 +130,5 @@ def map_work_item(wi: dict, project: str, cfg: StateConfig, categories: dict[str
         "activated_at": parse_date(f.get(COMMON + "ActivatedDate")), "closed_at": parse_date(closed) if category == "DONE" else None,
         "points": next((f[k] for k in POINT_FIELDS if f.get(k) is not None), None), "due_date": parse_date(f.get(due_date_field)),
         "iteration": f.get("System.IterationPath"), "changed_at": parse_date(f.get("System.ChangedDate")),
-        "url": f"{_web(org, project)}/_workitems/edit/{wi['id']}",
+        "url": f"{web(org, project)}/_workitems/edit/{wi['id']}",
     }
