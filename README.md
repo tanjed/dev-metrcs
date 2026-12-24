@@ -72,7 +72,7 @@ Without webhooks, both messages above still arrive, but only after the next sync
 
 1. In `.env`, set `HOOK_SECRET` and add `hooks` to `COMPOSE_PROFILES`, then run `docker compose up -d`.
 2. Point your HTTPS proxy or tunnel at port 8098. Expose no other port: `azure-sync` has no login.
-3. In Azure DevOps, open Project settings > Service hooks and create three **Web Hooks** subscriptions: *Pull request created*, *Pull request updated*, *Work item commented on*. Use the URL `https://<your address>/hooks/azure`, any user name, and the secret as the password. Keep "Resource details to send" on *All*.
+3. In Azure DevOps, open Project settings > Service hooks and create two **Web Hooks** subscriptions: *Pull request created* and *Pull request updated*. Add *Work item commented on* only if ticket comments must reach Teams instantly; without it they arrive after the daily sync. Use the URL `https://<your address>/hooks/azure`, any user name, and the secret as the password. Keep "Resource details to send" on *All*.
 
 Azure's documentation does not say whether publishing a draft sends *Pull request updated*. If it does not, that PR is announced after the next sync; check this once with a test PR.
 
