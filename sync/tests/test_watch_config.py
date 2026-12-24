@@ -64,14 +64,25 @@ def test_a_bad_number_names_its_setting(key, value):
         load_watch_config({key: value})
 
 
-def test_the_ai_provider_decides_which_key_is_needed():
+def test_code_reviews_use_anthropic_only():
     from app.config import load_ai_config
-    groq = {"AI_GRADING": "1", "AI_MODEL": "groq:openai/gpt-oss-120b"}
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+        load_ai_config({"AI_REVIEW": "1", "GROQ_API_KEY": "g"})
+    for model in ("groq:openai/gpt-oss-120b", "gpt-4", "anthropic:"):
+        with pytest.raises(ValueError, match="AI_MODEL.*anthropic"):
+            load_ai_config({"AI_REVIEW": "1", "AI_MODEL": model, "ANTHROPIC_API_KEY": "a", "GROQ_API_KEY": "g"})
+
+
+def test_grading_falls_back_to_groq_without_an_anthropic_key():
+    from app.config import load_ai_config
+    def grading(**env): return load_ai_config({"AI_GRADING": "1", **env}).grading_model
+    assert grading(ANTHROPIC_API_KEY="a", GROQ_API_KEY="g") == "anthropic:claude-opus-5-6"
+    assert grading(ANTHROPIC_API_KEY="", GROQ_API_KEY="g") == "groq:openai/gpt-oss-120b"
+    assert grading(AI_GRADING_MODEL="anthropic:claude-haiku-5-5", GROQ_API_KEY="g") == "groq:openai/gpt-oss-120b"
+    assert grading(AI_GRADING_MODEL="groq:openai/gpt-oss-20b", ANTHROPIC_API_KEY="a", GROQ_API_KEY="g") == "groq:openai/gpt-oss-20b"
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+        grading()
     with pytest.raises(ValueError, match="GROQ_API_KEY"):
-        load_ai_config({**groq, "ANTHROPIC_API_KEY": "k"})
-    assert load_ai_config({**groq, "GROQ_API_KEY": "k"}).grading_model == "groq:openai/gpt-oss-120b"
-    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):  # a second provider for the reviews needs its key too
-        load_ai_config({"AI_REVIEW": "1", "AI_GRADING": "1", "AI_GRADING_MODEL": "groq:openai/gpt-oss-20b", "GROQ_API_KEY": "k"})
-    assert load_ai_config({"AI_GRADING": "1", "AI_GRADING_MODEL": "groq:openai/gpt-oss-20b", "GROQ_API_KEY": "k"})
-    with pytest.raises(ValueError, match="AI_MODEL.*anthropic.*groq"):
-        load_ai_config({"AI_REVIEW": "1", "AI_MODEL": "gpt-4"})
+        grading(AI_GRADING_MODEL="groq:openai/gpt-oss-20b", ANTHROPIC_API_KEY="a")
+    with pytest.raises(ValueError, match="AI_GRADING_MODEL"):
+        grading(AI_GRADING_MODEL="gpt-4", ANTHROPIC_API_KEY="a")

@@ -114,7 +114,7 @@ def main() -> None:
     if ai.grading:
         rubric = load_rubric(files / "config/review_rubric.yaml")
         grader = Grader(store=store, agent=build_grader(ai.grading_model, (files / "config/grade_prompt.md").read_text(), rubric), rubric=rubric, model=ai.grading_model, log=log)
-    log(f"AI worker started: reviews {'on' if reviewer else 'off'}, comment grading {'on' if grader else 'off'}")
+    log(f"AI worker started: reviews {'on' if reviewer else 'off'}, comment grading {'on with ' + ai.grading_model if grader else 'off'}")
     ready = False
     while True:
         busy = False
