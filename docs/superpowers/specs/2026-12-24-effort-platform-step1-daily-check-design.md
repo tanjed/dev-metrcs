@@ -22,8 +22,8 @@ Each step gets its own design. Decisions already made for later steps:
   the webhook arrives, so the answer is current. "In hand" means assigned and in progress **(call)**.
 - **AI review** runs once per PR, when it becomes ready for review, and posts straight to the PR as inline comments.
   The user writes the criteria in `skills/pr-reviewer/SKILL.md`. AI comments never count as human review effort **(call)**.
-- **AI framework:** Pydantic AI (the user's choice). The AI worker of steps 4 and 5 is therefore a Python container; the
-  Node service keeps the sync, webhooks and Teams messages. Step 1 contains no AI.
+- **Language:** Python everywhere, with Pydantic AI for AI work (the user's choice). The service calls Azure's REST API
+  directly, because the Python SDK cannot filter pull requests by date. Step 1 contains no AI.
 - **Points** go to the ticket's assignee, once, when the ticket is done **(call)**. Review effort is shown beside points,
   not converted into them **(call)**.
 - **Webhooks** need an always-on host with a public HTTPS address, and a project administrator to create them. Azure's
@@ -44,7 +44,7 @@ Webhooks, mentions, the AI reviewer, effort scoring, dashboard changes, and writ
 - Silent failure: no message must never be mistakable for "nothing is missing".
 
 ## Approaches
-- **A. Grow the `sync/` Node service; add a separate worker for AI review in step 4. Used here.** One tested codebase.
+- **A. Grow the `sync/` service (first Node, now Python); add a separate worker for AI review in step 4. Used here.** One tested codebase.
   Cost: scheduling and retries are ours to write.
 - **B. Keep n8n for wiring.** Fastest start, but logic stays split between workflow JSON, SQL and Node.
 - **C. Run AI review in Azure Pipelines.** Keeps review load off our host, but needs setup in every repository.
@@ -56,7 +56,7 @@ grading prompt, and do not delete n8n's data directory on any host **(call)**.
 
 ## Design
 
-### Sync changes (`sync/src/azure.js`, `map.js`, `sync.js`, `db.js`, `schema.sql`)
+### Sync changes (`sync/app/`)
 - Add `work_item.due_date`, through both `schema.sql` and the `MIGRATIONS` list. Source field: `DUE_DATE_FIELD`, default
   `Microsoft.VSTS.Scheduling.DueDate`.
 - Points use the first field that has a value: `StoryPoints`, `Effort`, `Size` (all under `Microsoft.VSTS.Scheduling`).
@@ -70,6 +70,8 @@ grading prompt, and do not delete n8n's data directory on any host **(call)**.
 - PRs: status `OPEN`, drafts included and marked as draft, bot authors excluded with the existing name pattern.
 - Tickets: the configured `TICKET_TYPES`. A PR linked only to other types, such as an Epic, counts as having no ticket **(call)**.
 - Done tickets linked to an open PR are still checked. Removed tickets do not count as a ticket.
+- PRs open longer than `CHECK_PR_MAX_AGE_DAYS` (default 45) are counted in one line, not listed **(call:** real data had 350
+  such PRs, some six years old).
 - A ticket appears once, listing everything it is missing and any open PRs linked to it.
 - If a linked ticket could not be read, report it as "could not check", not as missing.
 

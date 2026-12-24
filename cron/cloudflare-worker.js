@@ -7,7 +7,7 @@ export default {
   async scheduled(_controller, env, _ctx) {
     const url = `https://api.instabox.sh/v1/machines/${env.INSTABOX_MACHINE_ID}/exec`;
     const body = {
-      cmd: "nohup sh -c 'cd /data/pr-report && docker compose up -d && for i in $(seq 1 60); do curl -fsS http://127.0.0.1:5678/healthz >/dev/null && break; sleep 3; done && curl -fsS -X POST http://127.0.0.1:5678/webhook/pr-report' >> /data/pr-report/logs/n8n-cron.log 2>&1 </dev/null & echo $!",
+      cmd: String.raw`nohup sh -c 'cd /data/pr-report && docker compose up -d && for i in $(seq 1 60); do docker compose exec -T azure-sync python -c "import httpx; httpx.get(\"http://127.0.0.1:8099/health\")" 2>/dev/null && break; sleep 3; done && docker compose exec -T azure-sync python -c "import httpx; print(httpx.post(\"http://127.0.0.1:8099/check?due_only=1\", timeout=1500).text)"' >> /data/pr-report/logs/daily-check.log 2>&1 </dev/null & echo $!`,
     };
 
     const resp = await fetch(url, {
@@ -24,6 +24,6 @@ export default {
       console.error(`InstaBox trigger failed (${resp.status}): ${text}`);
       throw new Error(`InstaBox trigger returned ${resp.status}`);
     }
-    console.log("Daily PR report trigger dispatched:", await resp.text());
+    console.log("Daily check trigger dispatched:", await resp.text());
   },
 };

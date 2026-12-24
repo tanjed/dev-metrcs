@@ -1,3 +1,5 @@
+> n8n is no longer run. These files are kept because the review grading prompt will be reused.
+
 # n8n PR report
 
 Design: `docs/superpowers/specs/2026-12-22-n8n-pr-report-design.md` (+ addendum `2026-12-23-direct-azure-sync-design.md`). Plan: `docs/superpowers/plans/2026-12-22-n8n-pr-report.md`.

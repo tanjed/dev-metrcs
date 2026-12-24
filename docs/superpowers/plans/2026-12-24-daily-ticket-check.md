@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-effort-platform-step1-daily-check-design.md`
 
+> **Changed during the build (user's decision):** the service was ported from Node to Python (3.13, FastAPI, httpx, PyMySQL, uv, pytest) after Task 5, with the same behavior. File names below refer to the Node version; `sync/app/` holds the Python modules of the same names. PRs older than `CHECK_PR_MAX_AGE_DAYS` (45) are counted, not listed.
+
 ## Global Constraints
 - Read-only towards Azure DevOps. The PAT keeps Code (Read) and Work Items (Read).
 - Defaults: `CHECK_TIME=08:00`, `CHECK_TZ=Asia/Dhaka`, `DUE_DATE_FIELD=Microsoft.VSTS.Scheduling.DueDate`, `TEAMS_CHECK_WEBHOOK_URL` empty (log only).

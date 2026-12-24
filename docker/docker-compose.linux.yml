@@ -1,7 +1,7 @@
 # Linux (InstaBox) override. Enable in .env:
 #   COMPOSE_FILE=docker-compose.yml:docker/docker-compose.linux.yml
 #   DATA_DIR=(optional, default /data/pr-report)
-# Binds MySQL to 127.0.0.1 and persists MySQL + n8n data under DATA_DIR.
+# Binds MySQL to 127.0.0.1 and persists MySQL data under DATA_DIR.
 # `!override` needs Docker Compose v2.24.4+.
 
 services:
@@ -14,12 +14,3 @@ services:
       - "--character-set-server=utf8mb4"
       - "--collation-server=utf8mb4_bin"
       - "--skip-log-bin"
-
-  n8n:
-    ports: !override
-      - "${BIND_ADDR:-127.0.0.1}:5678:5678"
-    volumes: !override
-      - ${DATA_DIR:-/data/pr-report}/n8n-data:/home/node/.n8n
-      - ./skills/pr-analyzer:/data/ai/skill:ro
-      - ./config:/data/ai/config:ro
-      - ./n8n/prompts:/data/ai/prompts:ro

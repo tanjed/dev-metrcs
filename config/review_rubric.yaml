@@ -1,6 +1,6 @@
 # Single source of truth for thresholds, proxy rules, bot filters,
 # and human PR review comment quality tiers.
-# Referenced by the n8n report workflow and by skills/pr-analyzer/SKILL.md.
+# Used by skills/pr-analyzer/SKILL.md and, later, by the review grading of the effort view.
 
 thresholds:
   oversized_raw_lines: 1000         # Flag PRs with raw (additions + deletions) >= 1000
