@@ -15,7 +15,6 @@ from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
 from .ai_review import model_settings
-from .gaps import BOT
 
 MAX_TEXT, PER_REQUEST, PER_RUN = 2000, 40, 400
 LOOKBACK = timedelta(days=45)
@@ -47,9 +46,15 @@ class Grades(BaseModel):
 
 
 def scrub(text: str, names: Sequence[str]) -> str:
-    for name in sorted(filter(None, names), key=len, reverse=True):
+    """Known names (also a first or last name alone), code, links and addresses become placeholders."""
+    text = re.sub(r"```.*?(```|\Z)", "[CODE_BLOCK]", text, flags=re.S)
+    text = re.sub(r"(?:^(?: {4}|\t).*(?:\n|\Z))+", "[CODE_BLOCK]\n", text, flags=re.M)
+    text = re.sub(r"`[^`\n]+`", "[CODE]", text)
+    full = {n for n in names if n}
+    parts = {p for n in full for p in re.split(r"[\s.,()]+", n) if len(p) >= 3}
+    for name in sorted(full | parts, key=len, reverse=True):
         text = re.sub(rf"(?<![\w@]){re.escape(name)}(?!\w)", "[NAME]", text, flags=re.I)
-    for pattern, label in ((r"```.*?(```|\Z)", "[CODE_BLOCK]"), (r"https?://\S+", "[URL]"), (r"[\w.+-]+@[\w-]+\.[\w.-]+", "[EMAIL]"), (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[IP]"),
+    for pattern, label in ((r"https?://\S+", "[URL]"), (r"[\w.+-]+@[\w-]+\.[\w.-]+", "[EMAIL]"), (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[IP]"),
                            (r"@<[^>]*>|@[\w.-]+", "[MENTION]")):
         text = re.sub(pattern, label, text, flags=re.S)
     return " ".join(text.split())[:MAX_TEXT]
@@ -67,8 +72,7 @@ class Grader:
         """Grade comments that have no grade yet; what fails is tried again on the next run."""
         by_pr, done = defaultdict(list), 0
         for row in self._store.ungraded_comments(self._now() - LOOKBACK, PER_RUN):
-            if not BOT.search(row["author"] or ""):
-                by_pr[row["pr_id"]].append(row)
+            by_pr[row["pr_id"]].append(row)
         for pr_id, rows in by_pr.items():
             for i in range(0, len(rows), PER_REQUEST):
                 try:
@@ -80,8 +84,8 @@ class Grader:
         return done
 
     def _grade(self, rows: list[dict]) -> list[dict]:
-        names = sorted({n for r in rows for n in (r["author"], r["pr_author"]) if n})
-        alias = {n: f"REVIEWER_{i}" for i, n in enumerate(names, 1)}
+        alias = {n: f"REVIEWER_{i}" for i, n in enumerate(sorted({r["author"] for r in rows if r["author"]}), 1)}
+        names = {n for r in rows for n in (r["author"], r["pr_author"]) if n} | set(self._store.known_names())
         by_id = {f"c{i}": r for i, r in enumerate(rows, 1)}
         request = {"files_changed": rows[0]["files_changed"], "status": rows[0]["status"],
                    "comments": [{"id": i, "reviewer": alias.get(r["author"], "REVIEWER"), "text": scrub(r["body"], names)} for i, r in by_id.items()]}

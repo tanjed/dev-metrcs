@@ -108,10 +108,10 @@ def build_prompt(pr: dict, changes: Sequence[Change]) -> str:
     return f"Pull request:\n{json.dumps(about, ensure_ascii=False, indent=1)}\n\nChanged files:\n" + "\n".join(listing) + "\n\nDiff:\n\n" + "\n\n".join(parts)
 
 
-def review(agent: Agent[Checkout, Review], pr: dict, checkout: Checkout, *, max_tokens: int) -> tuple[Review, RunUsage]:
+def review(agent: Agent[Checkout, Review], pr: dict, checkout: Checkout, *, max_tokens: int, usage: RunUsage | None = None) -> Review:
+    """`usage` is filled in while the review runs, so what it cost is known even if it fails."""
     limits = UsageLimits(request_limit=MAX_REQUESTS, total_tokens_limit=max_tokens)
-    result = agent.run_sync(build_prompt(pr, checkout.changes()), deps=checkout, usage_limits=limits)
-    return result.output, result.usage
+    return agent.run_sync(build_prompt(pr, checkout.changes()), deps=checkout, usage_limits=limits, usage=usage if usage is not None else RunUsage()).output
 
 
 def keep_valid(findings: Sequence[Finding], changes: Sequence[Change]) -> list[Finding]:

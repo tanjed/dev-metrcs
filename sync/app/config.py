@@ -78,6 +78,12 @@ def _get(env: Mapping[str, str], key: str, default: str) -> str:
     return (env.get(key) or "").strip() or default  # compose passes unset settings as empty strings
 
 
+def _number(key: str, value: str, low: int = 1) -> int:
+    if not value.isascii() or not value.isdigit() or int(value) < low:
+        raise ValueError(f'{key} must be a whole number from {low} up, got "{value}"')
+    return int(value)
+
+
 def _switch(env: Mapping[str, str], key: str) -> bool:
     value = _get(env, key, "0").lower()
     if value not in ("0", "1", "true", "false", "yes", "no", "on", "off"):
@@ -125,8 +131,8 @@ def load_watch_config(env: Mapping[str, str]) -> WatchConfig:
     review, post = _switch(env, "AI_REVIEW"), _switch(env, "AI_REVIEW_POST")
     return WatchConfig(
         pr_webhook_url=_get(env, "TEAMS_PR_WEBHOOK_URL", ""), comment_webhook_url=_get(env, "TEAMS_COMMENT_WEBHOOK_URL", ""),
-        comment_filter=CommentFilter(names("COMMENT_TYPES"), names("COMMENT_PROJECTS"), names("COMMENT_TAGS"), frozenset(int(x.lstrip("#")) for x in _csv(env.get("COMMENT_TICKETS")))),
-        reviewers=int(_get(env, "REVIEWERS_PER_PR", "2")), away=_csv(env.get("REVIEWERS_AWAY")),
+        comment_filter=CommentFilter(names("COMMENT_TYPES"), names("COMMENT_PROJECTS"), names("COMMENT_TAGS"), frozenset(_number("COMMENT_TICKETS", x.lstrip("#")) for x in _csv(env.get("COMMENT_TICKETS")))),
+        reviewers=_number("REVIEWERS_PER_PR", _get(env, "REVIEWERS_PER_PR", "2")), away=_csv(env.get("REVIEWERS_AWAY")),
         ai_review=review, write_pat=_need(env, "AZURE_DEVOPS_WRITE_PAT") if review and post else "",
     )
 
@@ -145,7 +151,8 @@ class AiConfig:
 def load_ai_config(env: Mapping[str, str]) -> AiConfig:
     model = _get(env, "AI_MODEL", "anthropic:claude-opus-5-6")
     cfg = AiConfig(_switch(env, "AI_REVIEW"), _switch(env, "AI_GRADING"), model, _get(env, "AI_GRADING_MODEL", model), _get(env, "AI_EFFORT", "high"),
-                   int(_get(env, "AI_REVIEW_MAX_PER_DAY", "30")), int(_get(env, "AI_REVIEW_MAX_TOKENS", "3000000")))
+                   _number("AI_REVIEW_MAX_PER_DAY", _get(env, "AI_REVIEW_MAX_PER_DAY", "30")),
+                   _number("AI_REVIEW_MAX_TOKENS", _get(env, "AI_REVIEW_MAX_TOKENS", "3000000")))
     if cfg.review or cfg.grading:
         _need(env, "ANTHROPIC_API_KEY")
     return cfg

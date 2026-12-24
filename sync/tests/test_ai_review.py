@@ -4,6 +4,7 @@ import pytest
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.usage import RunUsage
 
 from app.ai_review import Finding, Review, build_agent, keep_valid, load_skill, review
 from app.checkout import Change, CheckoutError
@@ -37,7 +38,8 @@ def answering(*steps):
 
 def test_review_reads_the_diff_uses_tools_and_returns_findings():
     model, seen = answering(("read_file", {"path": "app.py"}), ("read_file", {"path": "../x"}), ("search", {"text": "new"}), {"summary": "One bug.", "findings": [finding()]})
-    result, usage = review(build_agent(model, "CHECK MONEY MATH"), PR, FakeCheckout(), max_tokens=100_000)
+    usage = RunUsage()
+    result = review(build_agent(model, "CHECK MONEY MATH"), PR, FakeCheckout(), max_tokens=100_000, usage=usage)
     assert result == Review(summary="One bug.", findings=[Finding(**finding())])
     assert usage.requests == 4
     first = str(seen[0][0])
@@ -55,8 +57,10 @@ def test_a_huge_diff_is_cut_and_says_so():
 
 def test_spending_limit_stops_the_review():
     model, _ = answering(*[("search", {"text": "x"})] * 100)
+    usage = RunUsage()
     with pytest.raises(UsageLimitExceeded):
-        review(build_agent(model, ""), PR, FakeCheckout(), max_tokens=200)
+        review(build_agent(model, ""), PR, FakeCheckout(), max_tokens=2000, usage=usage)
+    assert usage.input_tokens > 0  # known even when the review fails
 
 
 def test_findings_outside_the_change_are_dropped_or_moved_to_the_file():
@@ -96,7 +100,7 @@ def test_request_that_reaches_anthropic(declined):
                                           "usage": {"input_tokens": 10, "output_tokens": 5}})
     client = AsyncAnthropic(api_key="k", http_client=DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)))
     model = AnthropicModel("claude-opus-5-6", provider=AnthropicProvider(anthropic_client=client))
-    result, _ = review(build_agent(model, "rules", effort="high"), PR, FakeCheckout(), max_tokens=100_000)
+    result = review(build_agent(model, "rules", effort="high"), PR, FakeCheckout(), max_tokens=100_000)
     headers, body = sent[0]
     assert result.summary == "fine" and body["model"] == "claude-opus-5-6"
     assert body["output_config"]["effort"] == "high" and body["fallbacks"] == "default" and "server-side-fallback-2026-07-01" in headers["anthropic-beta"]

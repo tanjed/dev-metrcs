@@ -1,21 +1,27 @@
 """Puts the AI's findings on the PR. The only code that writes to Azure DevOps."""
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from .azure import Azure
+from .azure import Azure, AzureError
 from .mapping import AI_FOOTER
 from .store import Store
 
 RETRY = timedelta(minutes=5)
 
 
+def _safe(text: str) -> str:
+    """The AI read text that anyone could have put in a PR, so it must not place links or pictures under our name."""
+    return re.sub(r"<img\b[^>]*>?", "", re.sub(r"!?\[([^\]]*)\]\(\s*<?(?:https?:)?//[^)]*\)", r"\1", text, flags=re.I), flags=re.I)
+
+
 def finding_text(f: dict) -> str:
-    return f"**{f['severity'].capitalize()}: {f['title']}**\n\n{f['body']}\n\n{AI_FOOTER}"
+    return f"**{f['severity'].capitalize()}: {_safe(f['title'])}**\n\n{_safe(f['body'])}\n\n{AI_FOOTER}"
 
 
 def summary_text(summary: str | None, count: int) -> str:
-    left = "No problems found." if not count else f"Left {count} comment{'' if count == 1 else 's'} on this PR."
-    return f"**AI review**\n\n{summary or ''}\n\n{left}\n\n{AI_FOOTER}"
+    left = "No comments on the lines of this PR." if not count else f"Left {count} comment{'' if count == 1 else 's'} on this PR."
+    return f"**AI review**\n\n{_safe(summary or '')}\n\n{left}\n\n{AI_FOOTER}"
 
 
 class Poster:
@@ -52,12 +58,28 @@ class Poster:
         # What an earlier, interrupted try already left there.
         there = {t["comments"][0].get("content"): t["id"] for t in azure.get_threads(project, repo, pr_id) if t.get("comments")}
         findings = self._store.findings(pr_id)
+        placed = 0
         for f in findings:
             if f["thread_id"] is None:
                 text = finding_text(f)
-                self._store.set_finding_thread(pr_id, f["n"], there.get(text) or azure.create_thread(project, repo, pr_id, text, f["path"], f["line"]))
-        text = summary_text(job["summary"], len(findings))
+                thread = there.get(text) or self._place(azure, project, repo, pr_id, text, f)
+                if thread is None:
+                    continue
+                self._store.set_finding_thread(pr_id, f["n"], thread)
+            placed += 1
+        text = summary_text(job["summary"], placed)
         if text not in there:
             azure.create_thread(project, repo, pr_id, text, closed=True)  # closed, so it never blocks "all comments resolved"
         self._store.set_posted(pr_id, "POSTED", self._now())
-        self._log(f"posted the AI review of PR {pr_id}: {len(findings)} comments")
+        self._log(f"posted the AI review of PR {pr_id}: {placed} of {len(findings)} comments")
+
+    def _place(self, azure: Azure, project: str, repo: str, pr_id: int, text: str, f: dict) -> int | None:
+        """On the line, else on the file. None if Azure rejects both: one odd finding must not hold up the others."""
+        for line in dict.fromkeys((f["line"], None)):
+            try:
+                return azure.create_thread(project, repo, pr_id, text, f["path"], line)
+            except AzureError as e:
+                if e.status not in (400, 404):
+                    raise
+                self._log(f"PR {pr_id}: Azure rejected finding {f['n']} (line {line}): {e}")
+        return None

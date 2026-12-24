@@ -16,10 +16,10 @@ Built without a separate approval round, at the user's request ("continue on the
 | A ticket without points counts as an average ticket | Otherwise skipping the estimate makes a person look free | `reviewers.py` |
 | The message does not show anyone's workload | The channel is public | `build_review_request` |
 | Lost webhooks are caught by comparing with the last sync | "So that nothing is missed" | A PR can be announced up to a day late |
-| Webhook receiver, AI worker and Azure writer are separate, each without the others' secrets | The receiver is on the internet, and the AI reads untrusted text | More containers |
+| Webhook receiver, AI worker and Azure writer are separate containers or modules; the receiver has no Azure token and the AI worker no write token (all share one database user) | The receiver is on the internet, and the AI reads untrusted text | More containers |
 | Findings are shown in Grafana first; posting is a second switch | Lets the team judge quality before developers see comments | One extra setting |
 | Points and review effort are not added into one score | No honest exchange rate exists between them | A column in `effort.json` |
-| Names go to Grafana only; graded comments are sent without them | Privacy | `grading.scrub` |
+| Names go to Grafana only; known names are removed from comments before grading | Privacy | `grading.scrub` |
 
 ## Not verified
 Mentions through a Teams Workflows webhook, whether publishing a draft sends an event, real webhook deliveries, posting to Azure, and any real AI call.

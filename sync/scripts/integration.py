@@ -48,7 +48,8 @@ class FakeAzure:
 db, azure = Db(os.environ), FakeAzure()
 cfg = load_config({"AZURE_DEVOPS_ORG": "o", "AZURE_DEVOPS_PAT": "p", "AZURE_DEVOPS_PROJECTS": "itest"})
 MINE = {"pr_comment": f"pr_id >= {ID}", "pr_label": f"pr_id >= {ID}", "work_item_pr": f"pr_id >= {ID}", "work_item": f"id >= {ID}", "pr": f"pr_id >= {ID}", "job_run": "job = 'itest'"}
-STORE_ROWS = {**{t: f"pr_id >= {ID}" for t in ("pr_ready", "review_request", "review_job", "review_finding", "comment_grade")}, "comment_sent": f"comment_id >= {ID}",
+real_unwatched = []
+STORE_ROWS = {**{t: f"pr_id >= {ID}" for t in ("pr_ready", "review_request", "review_job", "review_finding", "comment_grade")}, "ai_run": f"pr_id >= {ID}", "sent_message": "name LIKE 'itest-%%'", "watched_repo": "project = 'itest'",
               "hook_event": "event_id LIKE 'itest-%%'", "app_mark": "name = 'itest'", "person": "unique_name LIKE '%%@itest.invalid'"}
 
 
@@ -106,19 +107,44 @@ try:
     assert "It Bob" in store.active_people(day(1) - timedelta(days=1)) and store.active_people(day(9), "itest", "itest-repo") == []
     assert store.emails()["It Bob"] == "it.bob@itest.invalid"
     db.query("INSERT INTO person VALUES ('other@itest.invalid', 'It Bob', %s)", (now,))
+    db.query("INSERT INTO pr_comment (pr_id, thread_id, comment_id, author, created_at, body) VALUES (%s, 9, 9, 'SonarQube Bot', %s, 'x'), (%s, 9, 10, 'Greg Abbott', %s, 'x')", (ID + 1, day(1), ID + 1, day(1)))
     assert "It Bob" not in store.emails(), "two people with one name: no mention"
     store.add_asked(ID + 2, ["It Bob"], now)
     assert store.last_asked()["It Bob"] == now
     assert all({"assignee", "points"} <= set(t) for t in store.doing_tickets(day(1))) and ID + 11 in mine(store.changed_tickets(day(1)), "id")
-    store.add_sent_comment(ID, now); store.add_sent_comment(ID, now)
-    assert store.sent_comments([ID, ID + 1]) == {ID} and store.sent_comments([]) == set()
+    db.query("UPDATE work_item SET synced_at = %s WHERE id = %s", (datetime(2001, 1, 1, tzinfo=UTC), ID + 11))
+    assert "It Gone" not in {t["assignee"] for t in store.doing_tickets(day(1))}
+
+    assert [store.begin_send("itest-a", now) for _ in range(4)] == [True, True, True, False], "unknown outcome: three posts at most"
+    assert store.begin_send("itest-b", now)
+    store.end_send("itest-b", False, now)
+    assert store.begin_send("itest-b", now)
+    store.end_send("itest-b", True, now)
+    assert not store.begin_send("itest-b", now)
+
+    db.query("DELETE FROM pr_ready WHERE pr_id >= %s", (ID,))
+    assert not store.is_watched("itest", "itest-repo")
+    db.query("INSERT INTO pr (pr_id, repo, project, status, created_at, synced_at) VALUES (%s, 'itest-repo', 'itest', 'OPEN', %s, %s)", (ID + 4, day(10), day(10)))
+    for r in db.query("SELECT DISTINCT project, repo FROM pr WHERE project <> 'itest' AND NOT EXISTS (SELECT 1 FROM watched_repo w WHERE w.project = pr.project AND w.repo = pr.repo)"):
+        real_unwatched.append((r["project"], r["repo"]))
+    if not real_unwatched:  # the call also covers real repositories, whose state must not change here
+        store.watch_synced_repos(day(10), day(9), now)
+        assert store.is_watched("itest", "itest-repo") and store.is_ready_known(ID + 2) and not store.is_ready_known(ID + 4)
+    assert "It Alice" in store.known_names()
+
+    run = store.add_run(ID + 1, now)
+    before = store.reviews_started_since(day(9))
+    store.end_run(run, 0, 0)
+    assert store.reviews_started_since(day(9)) == before - 1, "a run that cost nothing does not count"
+    store.end_run(run, 5, 1)
+    assert store.reviews_started_since(day(9)) == before
 
     # A date long ago keeps claim_review on the test job even if real ones wait.
     old = datetime(2001, 1, 1, tzinfo=UTC)
     store.add_review_job(ID + 1, old); store.add_review_job(ID + 1, now)
     if not db.query("SELECT 1 FROM review_job WHERE state = 'RUNNING'"):
         job = store.claim_review(now, now - timedelta(minutes=10), old)
-        assert (job["pr_id"], job["attempts"]) == (ID + 1, 1) and store.reviews_started_since(day(9)) >= 1
+        assert (job["pr_id"], job["attempts"]) == (ID + 1, 1)
         store.finish_review(ID + 1, "NEW", now, note="again")
         again = db.query("SELECT state, attempts, note FROM review_job WHERE pr_id = %s", (ID + 1,))[0]
         assert (again["state"], again["attempts"], again["note"]) == ("NEW", 1, "again")
@@ -135,10 +161,12 @@ try:
     store.set_posted(ID + 1, "POSTED", real_now)
     assert ID + 1 not in mine(store.reviews_to_post())
 
-    [ungraded] = [c for c in store.ungraded_comments(day(1) - timedelta(days=1), 100_000) if c["pr_id"] == ID + 1]
+    waiting = [c for c in store.ungraded_comments(day(1) - timedelta(days=1), 100_000) if c["pr_id"] == ID + 1]
+    assert sorted(c["author"] for c in waiting) == ["Greg Abbott", "It Bob"], "no bots"
+    [ungraded] = [c for c in waiting if c["author"] == "It Bob"]
     assert (ungraded["author"], ungraded["pr_author"]) == ("It Bob", "It Alice")
     store.add_grades([{**{k: ungraded[k] for k in ("pr_id", "thread_id", "comment_id")}, "tier": "L1", "weight": 1, "tags": "style", "rationale": "r", "model": "m", "graded_at": now}])
-    assert not [c for c in store.ungraded_comments(day(1) - timedelta(days=1), 100_000) if c["pr_id"] == ID + 1]
+    assert [c["author"] for c in store.ungraded_comments(day(1) - timedelta(days=1), 100_000) if c["pr_id"] == ID + 1] == ["Greg Abbott"]
     print("integration OK")
 finally:
     for table, where in {**MINE, **STORE_ROWS}.items():

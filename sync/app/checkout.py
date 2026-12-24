@@ -114,8 +114,10 @@ class Checkout:
         return [path for _, _, path in self._entries("-r", self._head, *(["--", folder + "/"] if folder and folder != "." else []))]
 
     def search(self, text: str, folder: str = "") -> list[str]:
+        if not text.strip():
+            raise CheckoutError("nothing to search for")
         folder = folder.strip("/")
-        out = self._git("grep", "-z", "-n", "-I", "-F", "--no-color", "--full-name", "-e", text, self._head, *(["--", folder] if folder and folder != "." else []), ok=(0, 1))
+        out = self._git("grep", "-z", "-n", "-I", "-F", "--no-color", "--full-name", "--max-count=20", "-e", text, self._head, *(["--", folder] if folder and folder != "." else []), ok=(0, 1))
         found = []
         for row in out.split("\n"):
             parts = row.split("\0", 2)

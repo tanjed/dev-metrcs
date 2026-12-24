@@ -12,8 +12,12 @@ services:
     restart: always
     ports:
       - 3306:3306
-    env_file:
-      - ./.env
+    environment:  # only what MySQL needs, not the tokens and keys in .env
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}"
+      MYSQL_USER: "${MYSQL_USER:-merico}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:-merico}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-lake}"
+      TZ: "${TZ:-UTC}"
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
       --skip-log-bin
 

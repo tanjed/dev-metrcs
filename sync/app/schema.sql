@@ -91,9 +91,25 @@ CREATE TABLE IF NOT EXISTS review_request (
   asked_at DATETIME(3) NOT NULL,
   PRIMARY KEY (pr_id, name)
 );
-CREATE TABLE IF NOT EXISTS comment_sent (
-  comment_id BIGINT NOT NULL PRIMARY KEY,
-  sent_at DATETIME(3) NOT NULL
+CREATE TABLE IF NOT EXISTS sent_message (
+  name VARCHAR(100) NOT NULL PRIMARY KEY,
+  tries INT NOT NULL DEFAULT 1,
+  sent TINYINT(1) NOT NULL DEFAULT 0,
+  at DATETIME(3) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watched_repo (
+  project VARCHAR(200) NOT NULL,
+  repo VARCHAR(200) NOT NULL,
+  since DATETIME(3) NOT NULL,
+  PRIMARY KEY (project, repo)
+);
+CREATE TABLE IF NOT EXISTS ai_run (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  pr_id BIGINT NOT NULL,
+  started_at DATETIME(3) NOT NULL,
+  input_tokens BIGINT NULL,
+  output_tokens BIGINT NULL,
+  KEY idx_ar_started (started_at)
 );
 CREATE TABLE IF NOT EXISTS review_job (
   pr_id BIGINT NOT NULL PRIMARY KEY,

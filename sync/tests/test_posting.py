@@ -68,3 +68,21 @@ def test_nothing_is_posted_on_a_closed_pr():
     store, azure = FakeStore(row(1)), FakeAzure(status="completed")
     poster(store, azure).tick()
     assert azure.threads == [] and store.state == "SKIPPED"
+
+
+def test_a_finding_azure_rejects_does_not_block_the_rest():
+    store, azure = FakeStore(row(1, line=999), row(2, path="odd")), FakeAzure()
+    real = azure.create_thread
+    def picky(project, repo, pr_id, content, path=None, line=None, closed=False):
+        if line == 999 or path == "odd": raise AzureError("HTTP 400", 400)
+        return real(project, repo, pr_id, content, path, line, closed)
+    azure.create_thread = picky
+    poster(store, azure).tick()
+    assert [(t["path"], t["line"]) for t in azure.threads] == [("a.py", None), (None, None)] and store.state == "POSTED"
+    assert "1 comment on" in azure.threads[1]["comments"][0]["content"]
+
+
+def test_links_and_pictures_from_the_ai_are_not_posted():
+    from app.posting import finding_text
+    text = finding_text(row(1, body="see [here](https://evil/x) ![p](http://evil/y.png) and `a[i](x)` <img src=x>"))
+    assert "evil" not in text and "<img" not in text and "a[i](x)" in text

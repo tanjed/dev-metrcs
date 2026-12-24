@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from .db import Db
+from .gaps import BOT_PATTERN
 
 
 class Store:
@@ -55,7 +56,20 @@ class Store:
         """Open, ready PRs seen by a sync after `since` that were never handled."""
         return [r["pr_id"] for r in self._q("SELECT pr_id FROM pr WHERE status = 'OPEN' AND is_draft = 0 AND synced_at >= %s AND pr_id NOT IN (SELECT pr_id FROM pr_ready)", (since,))]
 
+    def is_watched(self, project: str, repo: str) -> bool:
+        return bool(self._q("SELECT 1 FROM watched_repo WHERE project = %s AND repo = %s", (project, repo)))
+
+    def watch_synced_repos(self, since: datetime, opened_before: datetime, now: datetime) -> None:
+        """A repository that shows up for the first time brings its old open PRs along; those are not news."""
+        for r in self._q("SELECT DISTINCT project, repo FROM pr WHERE synced_at >= %s AND NOT EXISTS (SELECT 1 FROM watched_repo w WHERE w.project = pr.project AND w.repo = pr.repo)", (since,)):
+            self._q("INSERT IGNORE INTO pr_ready (pr_id, seen_at, baseline) SELECT pr_id, %s, 1 FROM pr WHERE project = %s AND repo = %s AND status = 'OPEN' AND is_draft = 0 AND created_at < %s",
+                    (now, r["project"], r["repo"], opened_before))
+            self._q("INSERT IGNORE INTO watched_repo (project, repo, since) VALUES (%s, %s, %s)", (r["project"], r["repo"], now))
+
     # --- people ---
+    def known_names(self) -> list[str]:
+        return [r["name"] for r in self._q("SELECT DISTINCT name FROM person")]
+
     def active_people(self, since: datetime, project: str | None = None, repo: str | None = None) -> list[str]:
         where, args = (" AND p.project = %s AND p.repo = %s", (project, repo)) if repo else ("", ())
         rows = self._q(f"SELECT p.author AS name FROM pr p WHERE p.created_at >= %s{where} UNION SELECT c.author FROM pr_comment c JOIN pr p ON p.pr_id = c.pr_id WHERE c.created_at >= %s{where}",
@@ -75,16 +89,26 @@ class Store:
 
     # --- tickets ---
     def doing_tickets(self, since: datetime) -> list[dict]:
-        return self._q("SELECT assignee, points FROM work_item WHERE state_category = 'DOING' AND assignee IS NOT NULL AND changed_at >= %s", (since,))
+        return self._q("SELECT assignee, points FROM work_item WHERE state_category = 'DOING' AND assignee IS NOT NULL AND changed_at >= %s "
+                       "AND synced_at >= (SELECT MAX(synced_at) FROM work_item) - INTERVAL 1 DAY", (since,))  # not refreshed: removed or deleted in Azure
 
     def changed_tickets(self, since: datetime) -> list[dict]:
         return self._q("SELECT id, type, project, changed_at FROM work_item WHERE changed_at >= %s", (since,))
 
-    def sent_comments(self, ids: Sequence[int]) -> set[int]:
-        return {r["comment_id"] for r in self._q("SELECT comment_id FROM comment_sent WHERE comment_id IN %s", (list(ids),))} if ids else set()
+    # --- messages ---
+    def begin_send(self, name: str, now: datetime) -> bool:
+        """Call before posting; False = already sent. If this cannot be written, nothing is posted, so a broken database never repeats a message.
 
-    def add_sent_comment(self, comment_id: int, now: datetime) -> None:
-        self._q("INSERT IGNORE INTO comment_sent (comment_id, sent_at) VALUES (%s, %s)", (comment_id, now))
+        A row that was begun but not ended means we stopped in between and cannot know if Teams got it: repeated at most twice.
+        """
+        rows = self._q("SELECT tries, sent FROM sent_message WHERE name = %s", (name,))
+        if rows and (rows[0]["sent"] or rows[0]["tries"] >= 3):
+            return False
+        self._q("INSERT INTO sent_message (name, at) VALUES (%s, %s) AS new ON DUPLICATE KEY UPDATE tries = sent_message.tries + 1, at = new.at", (name, now))
+        return True
+
+    def end_send(self, name: str, ok: bool, now: datetime) -> None:
+        self._q("UPDATE sent_message SET sent = 1, at = %s WHERE name = %s", (now, name)) if ok else self._q("DELETE FROM sent_message WHERE name = %s", (name,))
 
     # --- AI review ---
     def add_review_job(self, pr_id: int, now: datetime) -> None:
@@ -99,8 +123,20 @@ class Store:
         self._q("UPDATE review_job SET state = 'RUNNING', attempts = attempts + 1, started_at = %s WHERE pr_id = %s", (now, rows[0]["pr_id"]))
         return {**rows[0], "attempts": rows[0]["attempts"] + 1}
 
+    def release_review(self, pr_id: int, note: str) -> None:
+        self._q("UPDATE review_job SET state = 'NEW', attempts = GREATEST(attempts - 1, 0), note = %s WHERE pr_id = %s", (note[:300], pr_id))
+
+    def add_run(self, pr_id: int, now: datetime) -> int:
+        with self._db._transaction() as c:
+            c.execute("INSERT INTO ai_run (pr_id, started_at) VALUES (%s, %s)", (pr_id, now.replace(tzinfo=None)))
+            return c.lastrowid
+
+    def end_run(self, run: int, input_tokens: int, output_tokens: int) -> None:
+        self._q("UPDATE ai_run SET input_tokens = %s, output_tokens = %s WHERE id = %s", (input_tokens, output_tokens, run))
+
     def reviews_started_since(self, since: datetime) -> int:
-        return self._q("SELECT COUNT(*) AS n FROM review_job WHERE started_at >= %s", (since,))[0]["n"]
+        """Every paid run, repeats included."""
+        return self._q("SELECT COUNT(*) AS n FROM ai_run WHERE started_at >= %s AND (input_tokens IS NULL OR input_tokens > 0)", (since,))[0]["n"]
 
     def finish_review(self, pr_id: int, state: str, now: datetime, *, note: str | None = None, summary: str | None = None, model: str | None = None,
                       input_tokens: int | None = None, output_tokens: int | None = None) -> None:
@@ -131,7 +167,8 @@ class Store:
         """Comments people left on somebody else's PR."""
         return self._q("SELECT c.*, p.author AS pr_author, p.files_changed, p.status FROM pr_comment c JOIN pr p ON p.pr_id = c.pr_id "
                        "LEFT JOIN comment_grade g ON g.pr_id = c.pr_id AND g.thread_id = c.thread_id AND g.comment_id = c.comment_id "
-                       "WHERE g.pr_id IS NULL AND c.created_at >= %s AND LOWER(c.author) <> LOWER(COALESCE(p.author, '')) ORDER BY c.created_at LIMIT %s", (since, limit))
+                       "WHERE g.pr_id IS NULL AND c.created_at >= %s AND LOWER(c.author) <> LOWER(COALESCE(p.author, '')) "
+                       "AND NOT REGEXP_LIKE(c.author, %s, 'i') ORDER BY c.created_at LIMIT %s", (since, BOT_PATTERN, limit))
 
     def add_grades(self, rows: Sequence[dict]) -> None:
         cols = ("pr_id", "thread_id", "comment_id", "tier", "weight", "tags", "rationale", "model", "graded_at")

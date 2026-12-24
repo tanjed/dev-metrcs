@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
 
+from .gaps import BOT
+
 SCHEDULING = "Microsoft.VSTS.Scheduling."
 COMMON = "Microsoft.VSTS.Common."
 POINT_FIELDS = [SCHEDULING + f for f in ("StoryPoints", "Effort", "Size")]  # Agile, Scrum, CMMI templates
@@ -113,7 +115,7 @@ def review_votes(threads: list[dict] | None) -> list[dict]:
 
 def first_review_at(pr_author: str | None, events: list[dict]) -> datetime | None:
     me = (pr_author or "").lower()
-    return min((e["created_at"] for e in events if (e["author"] or "").lower() != me), default=None)
+    return min((e["created_at"] for e in events if (e["author"] or "").lower() != me and not BOT.search(e["author"] or "")), default=None)
 
 
 def map_work_item(wi: dict, project: str, cfg: StateConfig, categories: dict[str, str] | None, org: str, due_date_field: str = DUE_DATE_FIELD) -> dict | None:

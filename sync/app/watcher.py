@@ -20,8 +20,9 @@ WATCHED, COMMENTS_FROM = "prs-watched", "comments-watched-from"
 TRIES = 8  # about 4 hours in total
 START_TRIES, START_RETRY = 3, timedelta(minutes=5)
 PAUSE = timedelta(days=7)  # not watched for longer: treat the open PRs as old news
-COMMENT_AGE = timedelta(days=3)
-LOOK_EVERY = timedelta(minutes=10)
+COMMENT_AGE = timedelta(days=7)  # how far back lost comments are looked for
+LOOK_EVERY = timedelta(minutes=2)
+NEW_REPO_AGE = timedelta(days=1)
 KEEP_EVENTS = timedelta(days=30)
 
 
@@ -29,17 +30,19 @@ class Watcher:
     def __init__(self, *, azure: Callable[[], Azure], store: Store, sync: Callable[[], SyncResult], post: Callable[[str, dict], None], cfg: Callable[[], Config], watch: WatchConfig,
                  now: Callable[[], datetime] = lambda: datetime.now(UTC), log: Callable[[str], None] = print):
         self._azure, self._store, self._sync, self._post, self._cfg, self._watch, self._now, self._log = azure, store, sync, post, cfg, watch, now, log
-        self._ready = False
+        self._tables = self._ready = False
         self._starts, self._next_start = 0, None
         self._looked_at: datetime | None = None
 
     def tick(self) -> None:
         """Never raises."""
         try:
+            if not self._tables:  # also when everything is off: the dashboards and their database user need them
+                self._store.init()
+                self._tables = True
             if not (self._watch.prs_on or self._watch.comments_on):
                 return
             if not self._ready:
-                self._store.init()
                 self._ready = self._start()
             if not self._ready:
                 return
@@ -68,10 +71,11 @@ class Watcher:
             return False
         self._starts, self._next_start = self._starts + 1, now + START_RETRY
         result = self._sync()
-        if (result.incomplete or not result.repos_read) and self._starts < START_TRIES:
-            self._log("watcher: waiting for a complete sync before announcing PRs")
+        if not result.repos_read or (result.errors and self._starts < START_TRIES):  # what we could not read would look new later
+            self._log("watcher: waiting for a complete sync before announcing PRs: " + (result.errors or ["no repository found"])[0])
             return False
         self._store.add_ready(self._store.open_ready_prs(now), now, baseline=True)
+        self._store.watch_synced_repos(now - timedelta(days=1), now, now)
         self._store.set_mark(WATCHED, now)
         return True
 
@@ -79,10 +83,11 @@ class Watcher:
         now, events = self._now(), []
         if self._watch.prs_on:
             self._store.set_mark(WATCHED, now)
+            self._store.watch_synced_repos(now - timedelta(days=2), now - NEW_REPO_AGE, now)
             events += [{"event_id": f"missed-pr-{i}-{now:%Y%m%d}", "kind": "pr", "ref_id": i} for i in self._store.missed_prs(now - timedelta(days=2))]
         if self._watch.comments_on:
             wanted = self._watch.comment_filter
-            events += [{"event_id": f"missed-comment-{t['id']}-{t['changed_at']:%Y%m%d%H%M%S}", "kind": "comment", "ref_id": t["id"]}
+            events += [{"event_id": f"missed-comment-{t['id']}-{t['changed_at']:%Y%m%d%H%M%S}-{now:%Y%m%d}", "kind": "comment", "ref_id": t["id"]}
                        for t in self._store.changed_tickets(now - COMMENT_AGE) if wanted.matches(id=t["id"], type=t.get("type"), project=t.get("project"), tags=None)]
         self._store.add_events(events, now)
         self._store.prune(now - KEEP_EVENTS)
@@ -118,16 +123,29 @@ class Watcher:
             return "not open for review"
         if BOT.search(pr["author"] or ""):
             return "opened by a bot"
+        if not self._store.is_watched(project, pr["repo"]) and self._now() - pr["created_at"] > NEW_REPO_AGE:
+            self._store.add_ready([pr_id], self._now(), baseline=True)
+            return "opened before this repository was watched"
         if self._watch.ai_review:
             self._store.add_review_job(pr_id, self._now())
         asked: list[str] = []
         if self._watch.pr_webhook_url:
             asked, emails = self._freest(azure, pr), self._store.emails()
-            self._post(self._watch.pr_webhook_url, build_review_request(pr, [(n, emails.get(n)) for n in asked]))
+            self._send(f"pr-{pr_id}", self._watch.pr_webhook_url, build_review_request(pr, [(n, emails.get(n)) for n in asked]))
         self._store.add_ready([pr_id], self._now())
         self._store.add_asked(pr_id, asked, self._now())
         self._log(f"PR {pr_id} is ready for review; asked {len(asked)} people")
         return "handled"
+
+    def _send(self, name: str, url: str, message: dict) -> None:
+        if not self._store.begin_send(name, self._now()):
+            return
+        try:
+            self._post(url, message)
+        except Exception:
+            self._store.end_send(name, False, self._now())
+            raise
+        self._store.end_send(name, True, self._now())
 
     def _freest(self, azure: Azure, pr: dict) -> list[str]:
         since = self._now() - timedelta(days=self._cfg().lookback_days)
@@ -168,10 +186,8 @@ class Watcher:
         now = self._now()
         since = max(self._store.get_mark(COMMENTS_FROM) or now, now - COMMENT_AGE)
         fresh = sorted((c for c in azure.get_ticket_comments(project, ticket_id) if parse_date(c["createdDate"]) >= since), key=lambda c: c["createdDate"])
-        sent = self._store.sent_comments([c["id"] for c in fresh])
         ticket = {"id": ticket_id, "type": kind, "project": project, "title": fields.get("System.Title"), "url": f"{web(self._cfg().org, project)}/_workitems/edit/{ticket_id}"}
         for c in fresh:
-            if c["id"] not in sent:
-                self._post(self._watch.comment_webhook_url, build_ticket_comment(ticket, (c.get("createdBy") or {}).get("displayName"), html_to_text(c.get("text")), parse_date(c["createdDate"])))
-                self._store.add_sent_comment(c["id"], self._now())
+            text = c.get("text") if c.get("format") == "markdown" else html_to_text(c.get("text"))
+            self._send(f"comment-{ticket_id}-{c['id']}", self._watch.comment_webhook_url, build_ticket_comment(ticket, (c.get("createdBy") or {}).get("displayName"), text or "", parse_date(c["createdDate"])))
         return "handled"

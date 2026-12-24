@@ -117,3 +117,10 @@ def test_due_date_and_first_available_points_field():
     assert ticket({S + "Effort": 8})["points"] == 8
     assert ticket({S + "Size": 2})["points"] == 2
     assert ticket({S + "StoryPoints": 0, S + "Effort": 8})["points"] == 0
+
+
+def test_a_bot_is_not_a_first_review():
+    from datetime import UTC, datetime
+    from app.mapping import first_review_at
+    def at(h): return datetime(2026, 12, 1, h, tzinfo=UTC)
+    assert first_review_at("Ann", [{"author": "SonarQube Bot", "created_at": at(1)}, {"author": "Bo", "created_at": at(2)}]) == at(2)

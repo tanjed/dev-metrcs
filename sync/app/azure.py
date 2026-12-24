@@ -35,9 +35,9 @@ def _quoted(s: str) -> str:
 
 
 class Azure:
-    def __init__(self, org: str, pat: str, due_date_field: str = DUE_DATE_FIELD, *, transport: httpx.BaseTransport | None = None,
+    def __init__(self, org: str, pat: str, due_date_field: str = DUE_DATE_FIELD, *, token_name: str = "AZURE_DEVOPS_PAT", transport: httpx.BaseTransport | None = None,
                  sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = print):
-        self._org, self._due_date_field, self._sleep, self._log = org, due_date_field, sleep, log
+        self._org, self._due_date_field, self._token_name, self._sleep, self._log = org, due_date_field, token_name, sleep, log
         self._http = httpx.Client(base_url=f"https://dev.azure.com/{quote(org, safe='')}/", auth=("", pat), timeout=60, transport=transport)
         self._fields: list[str] | None = None
 
@@ -55,8 +55,8 @@ class Azure:
                 if r.status_code == 200:
                     return r.json()
                 if r.status_code in (203, 302, 401):  # a bad PAT gets a 401 or a sign-in page
-                    raise AzureError(f'Azure DevOps organization "{self._org}" refused the token (HTTP {r.status_code}): check AZURE_DEVOPS_ORG and AZURE_DEVOPS_PAT '
-                                     "(needs Code: Read and Work Items: Read)")
+                    raise AzureError(f'Azure DevOps organization "{self._org}" refused the token (HTTP {r.status_code}): check AZURE_DEVOPS_ORG and {self._token_name} '
+                                     "(scopes: see .env.example)", r.status_code)
                 problem = f"HTTP {r.status_code}"
                 if r.status_code not in TRANSIENT:
                     raise AzureError(f"{problem} for {path}: {r.text[:200]}", r.status_code)

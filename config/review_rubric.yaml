@@ -9,7 +9,7 @@ thresholds:
   max_prs_in_detail_card: 20        # Cap per-card bullet lists to keep Teams cards clean
 
 # Optional regex to exclude bots/system accounts from developer & reviewer tables
-bot_author_regex: "(?i)(bot|pipeline|azure-pipelines|dependabot|renovate|microsoft\\.visualstudio|project collection build service)"
+bot_author_regex: "(?i)((^|[^a-z])bot([^a-z]|$)|(?-i:[a-z]Bot)([^a-z]|$)|pipeline|dependabot|renovate|microsoft.visualstudio|project collection build service)"
 
 # Post-Merge Rework & Hotfix Proxy
 # NOTE: Direct Git rollback counts are intentionally OUT OF SCOPE because production

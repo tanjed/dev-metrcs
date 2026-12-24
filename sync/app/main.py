@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -32,10 +33,15 @@ def create_app(sync: Callable[[], SyncResult], daily: Daily, jobs: Sequence[tupl
             while not stop.is_set():
                 tick()
                 stop.wait(seconds)
-        for job in [(daily.tick, 60), *jobs]:  # a thread each: a sync takes minutes and must not hold up a PR message
-            threading.Thread(target=loop, args=job, daemon=True).start()
+        # A thread each: a sync takes minutes and must not hold up a PR message.
+        threads = [threading.Thread(target=loop, args=job, daemon=True) for job in [(daily.tick, 60), *jobs]]
+        for t in threads:
+            t.start()
         yield
         stop.set()
+        give_up = time.monotonic() + 8  # Docker kills us after 10 seconds; let a message that is being sent be noted down
+        for t in threads:
+            t.join(max(0, give_up - time.monotonic()))
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -63,7 +69,7 @@ def create_app(sync: Callable[[], SyncResult], daily: Daily, jobs: Sequence[tupl
 
 def _azure(env: Mapping[str, str], pat: str | None = None) -> Azure:
     cfg = load_config(env)
-    return Azure(cfg.org, pat or cfg.pat, cfg.due_date_field, log=log)
+    return Azure(cfg.org, pat or cfg.pat, cfg.due_date_field, token_name="AZURE_DEVOPS_WRITE_PAT" if pat else "AZURE_DEVOPS_PAT", log=log)
 
 
 def build() -> FastAPI:
@@ -77,7 +83,16 @@ def build() -> FastAPI:
         finally:
             azure.close()
     shared = SingleFlight(sync)
-    watch, store = load_watch_config(env), Store(db)
+    store = Store(db)
+    try:
+        watch = load_watch_config(env)
+    except ValueError as e:  # the daily check must go on
+        log(f"ERROR in the settings: {e}. Review requests, ticket comments and AI reviews are OFF until this is fixed.")
+        watch = load_watch_config({})
+    if env.get("AI_REVIEW_POST", "0") not in ("", "0") and not watch.ai_review:
+        log("WARNING: AI_REVIEW_POST does nothing without AI_REVIEW=1")
+    if watch.ai_review:
+        log("AI reviews are queued; the ai-worker service does them (COMPOSE_PROFILES must contain ai)")
     jobs = [(Watcher(azure=lambda: _azure(env), store=store, sync=shared, post=post_message, cfg=lambda: load_config(env), watch=watch, log=log).tick, 5)]
     if watch.ai_post:
         jobs.append((Poster(azure=lambda: _azure(env, watch.write_pat), store=store, log=log).tick, 15))

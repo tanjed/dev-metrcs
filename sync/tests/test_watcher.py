@@ -48,7 +48,7 @@ class MemoryStore:
     def __init__(self):
         self.events, self.ready, self.marks, self.sent, self.asked, self.jobs = {}, set(), {}, set(), [], []
         self.in_repo, self.everyone, self.open_ready, self.unseen, self.fresh_tickets = ["Karim", "Sadia", "Rahim"], ["Karim", "Sadia", "Rahim", "Mitu"], [], [], []
-        self.missed_calls = 0
+        self.missed_calls, self.repos, self.sending, self.read_only = 0, {("Core", "shop")}, {}, False
     def init(self): pass
     def add_events(self, events, now):
         for e in events: self.events.setdefault(e["event_id"], {**e, "attempts": 0, "next_try_at": now, "state": "NEW"})
@@ -67,8 +67,17 @@ class MemoryStore:
     def add_asked(self, pr_id, names, now): self.asked.append((pr_id, names))
     def emails(self): return {n: f"{n.lower()}@acme.com" for n in ("Karim", "Sadia")}
     def doing_tickets(self, since): return [{"assignee": "Karim", "points": 1}]
-    def sent_comments(self, ids): return self.sent & set(ids)
-    def add_sent_comment(self, id, now): self.sent.add(id)
+    def is_watched(self, project, repo): return (project, repo) in self.repos
+    def watch_synced_repos(self, since, opened_before, now): self.watch_calls = getattr(self, "watch_calls", 0) + 1
+    def begin_send(self, name, now):
+        if self.read_only: raise ConnectionError("read only")
+        if name in self.sent or self.sending.get(name, 0) >= 3: return False
+        self.sending[name] = self.sending.get(name, 0) + 1
+        return True
+    def end_send(self, name, ok, now):
+        if self.read_only: raise ConnectionError("read only")
+        if ok: self.sent.add(name)
+        else: self.sending.pop(name, None)
     def add_review_job(self, pr_id, now): self.jobs.append(pr_id)
     def prune(self, before): pass
 
@@ -160,7 +169,7 @@ def test_first_start_does_not_announce_prs_that_are_already_open():
 
 
 def test_first_start_waits_for_a_complete_list_but_not_forever():
-    r = Rig(active=False, incomplete=["PRs of Core/x"], errors=["PRs of Core/x: boom"])
+    r = Rig(active=False, errors=["PR 3: boom"])
     r.azure.prs[9] = raw_pr(9)
     r.event("pr", 9)
     r.tick(); r.tick()
@@ -183,8 +192,8 @@ def test_prs_and_comments_whose_webhook_got_lost_are_caught_from_the_last_sync()
     r.store.unseen, r.store.fresh_tickets = [5], [{"id": 7, "changed_at": NOW}]
     r.tick()
     assert sorted(u for u, _ in r.posts) == [COMMENT_URL, PR_URL]
-    r.tick(1); assert r.store.missed_calls == 1  # the local look-up runs every ten minutes
-    r.tick(10); assert r.store.missed_calls == 2 and len(r.posts) == 2
+    r.tick(1); assert r.store.missed_calls == 1  # the local look-up runs every two minutes
+    r.tick(2); assert r.store.missed_calls == 2 and len(r.posts) == 2
 
 
 def test_new_comments_are_posted_once_and_in_order():
@@ -202,7 +211,7 @@ def test_comment_filters_apply():
     r.azure.comments = {i: [comment(i * 10)] for i in (7, 8, 9)}
     for i in (7, 8, 9): r.event("comment", i)
     r.tick()
-    assert r.store.sent == {80}
+    assert r.store.sent == {"comment-8-80"}
 
 
 def test_features_that_are_off_do_nothing():
@@ -225,3 +234,63 @@ def test_a_broken_database_does_not_stop_the_loop():
     r.store.due_events = down
     r.tick()
     assert any("no db" in line for line in r.logs)
+
+
+def test_watching_never_starts_when_nothing_could_be_read():
+    r = Rig(active=False)
+    r.sync_result = SyncResult(run_at=NOW, repos_read=0, errors=["refused the token"])
+    for _ in range(6): r.tick(6)
+    assert "prs-watched" not in r.store.marks and r.posts == []
+
+
+def test_an_old_pr_in_a_repository_new_to_us_is_old_news_but_a_new_one_is_not():
+    r = Rig()
+    r.store.repos = set()
+    r.azure.prs = {1: raw_pr(1, creationDate="2026-12-01T00:00:00Z"), 2: raw_pr(2)}
+    r.event("pr", 1); r.event("pr", 2); r.tick()
+    assert [i for i, _ in r.store.asked if _] == [2] and 1 in r.store.ready and r.store.watch_calls == 1
+
+
+def test_a_database_that_cannot_be_written_never_leads_to_repeated_messages():
+    r = Rig()
+    r.azure.prs[5] = raw_pr(5)
+    r.event("pr", 5)
+    def fail(*a, **k): raise ConnectionError("read only")
+    r.store.read_only, r.store.retry_event, r.store.add_ready = True, fail, fail
+    for _ in range(5): r.tick()
+    assert r.posts == []
+
+
+def test_a_crash_after_sending_repeats_a_message_twice_at_most():
+    r = Rig()
+    r.azure.prs[5] = raw_pr(5)
+    def fail(*a, **k): raise ConnectionError("gone")
+    r.store.end_send = fail
+    r.event("pr", 5)
+    for _ in range(9): r.tick(300)
+    assert len(r.posts) == 3 and 5 in r.store.ready
+
+
+def test_comments_survive_a_long_teams_outage():
+    r = Rig()
+    r.azure.tickets, r.azure.comments = {7: ticket(7, "Karim")}, {7: [comment(70)]}
+    r.store.fresh_tickets = [{"id": 7, "changed_at": NOW}]
+    r.teams_down = True
+    for _ in range(10): r.tick(60 * 5)
+    r.teams_down = False
+    for _ in range(3): r.tick(60 * 12)
+    assert len(r.posts) == 1
+
+
+def test_markdown_comments_keep_their_angle_brackets():
+    r = Rig()
+    r.azure.tickets[7], r.azure.comments[7] = ticket(7, "Karim"), [{**comment(70, "use List<String> if a<b"), "format": "markdown"}]
+    r.event("comment", 7); r.tick()
+    assert "use List<String> if a<b" in r.texts()[0]
+
+
+def test_tables_are_created_even_when_everything_is_off():
+    r, made = Rig({}), []
+    r.store.init = lambda: made.append(1)
+    r.tick(); r.tick()
+    assert made == [1]

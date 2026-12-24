@@ -56,3 +56,9 @@ def test_ai_settings():
     on = load_ai_config({"AI_REVIEW": "1", "ANTHROPIC_API_KEY": "k"})
     assert (on.model, on.effort, on.max_per_day, on.max_tokens) == ("anthropic:claude-opus-5-6", "high", 30, 3_000_000) and on.grading_model == on.model
     assert load_ai_config({"AI_GRADING": "1", "AI_GRADING_MODEL": "anthropic:claude-haiku-5-5", "ANTHROPIC_API_KEY": "k"}).grading_model.endswith("haiku-5-5")
+
+
+@pytest.mark.parametrize("key,value", [("REVIEWERS_PER_PR", "two"), ("REVIEWERS_PER_PR", "-1"), ("REVIEWERS_PER_PR", "0"), ("COMMENT_TICKETS", "AB#12")])
+def test_a_bad_number_names_its_setting(key, value):
+    with pytest.raises(ValueError, match=key):
+        load_watch_config({key: value})

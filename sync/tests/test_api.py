@@ -41,3 +41,19 @@ def test_the_service_starts_with_every_new_setting_empty(monkeypatch):
     for key in ("TEAMS_PR_WEBHOOK_URL", "TEAMS_COMMENT_WEBHOOK_URL", "AI_REVIEW", "AI_REVIEW_POST", "AZURE_DEVOPS_WRITE_PAT", "REVIEWERS_PER_PR", "COMMENT_TICKETS"):
         monkeypatch.setenv(key, "")
     assert build().title
+
+
+def test_a_mistake_in_an_optional_setting_does_not_stop_the_daily_check(monkeypatch, capsys):
+    from app.main import build
+    monkeypatch.setenv("REVIEWERS_PER_PR", "two")
+    assert TestClient(build()).get("/health").json() == {"ok": True}
+    assert "REVIEWERS_PER_PR" in capsys.readouterr().out
+
+
+def test_shutdown_waits_for_a_message_that_is_being_sent():
+    import threading, time
+    started, finished = threading.Event(), []
+    def slow(): started.set(); time.sleep(0.3); finished.append(1)
+    with TestClient(create_app(sync=None, daily=FakeDaily(), jobs=[(slow, 60)])):
+        started.wait(2)
+    assert finished == [1]

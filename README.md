@@ -58,11 +58,13 @@ Set `TEAMS_PR_WEBHOOK_URL`. When a PR is opened as ready, or a draft becomes rea
 
 - **Who is asked:** people active in that repository in the last 45 days (everyone, if fewer than two), never the author, bots or `REVIEWERS_AWAY`.
 - **Freest first:** no ticket in progress, then fewest points, then fewest tickets, then asked longest ago. A ticket without points counts as an average one. Tickets unchanged for 45 days don't count.
-- The first start runs a sync and marks the PRs that are already open as old news, so nobody is flooded.
+- The first start runs a sync and marks the PRs that are already open as old news, so nobody is flooded. The same happens for a repository that is added later.
+- "Active" means opened a PR or wrote a comment; people who only approve are not found.
+- If the service stops, or Teams answers too late, at the very moment a message is sent, that message can arrive twice.
 
 ## Ticket comments
 
-Set `TEAMS_COMMENT_WEBHOOK_URL` and, if you want fewer messages, the `COMMENT_*` filters.
+Set `TEAMS_COMMENT_WEBHOOK_URL` and, if you want fewer messages, the `COMMENT_*` filters. Comments that could not be sent are looked for again for 7 days. Without webhooks, only the types in `TICKET_TYPES` are covered.
 
 ## Azure webhooks
 
@@ -82,11 +84,11 @@ Azure's documentation does not say whether publishing a draft sends *Pull reques
 2. Set `ANTHROPIC_API_KEY`, `AI_REVIEW=1`, add `ai` to `COMPOSE_PROFILES`, and run `docker compose up -d --build`. Findings appear in Grafana under "AI review findings".
 3. When you trust them, set `AI_REVIEW_POST=1` and `AZURE_DEVOPS_WRITE_PAT` (Code: Read & Write, best from a service account). Findings then go onto the PR's lines.
 
-Each PR is reviewed once. `AI_REVIEW_MAX_PER_DAY` and `AI_REVIEW_MAX_TOKENS` limit the cost. If the model declines a request, Anthropic answers with another Claude model (server-side fallback). AI comments never count as somebody's review.
+Each PR is reviewed once; PRs that were already announced before you turned this on, and PRs from forks, are not reviewed. If Anthropic is unavailable, reviews wait. `AI_REVIEW_MAX_PER_DAY` and `AI_REVIEW_MAX_TOKENS` limit the cost. If the model declines a request, Anthropic answers with another Claude model (server-side fallback). AI comments never count as somebody's review.
 
 ## Effort dashboard
 
-"Developer effort" shows, per person and in name order, the points of finished tickets and, separately, the review effort. Set `AI_GRADING=1` (with the `ai` profile and key) to have review comments graded daily with `config/review_rubric.yaml`; names, links and code are removed before anything is sent. Points must be filled in on the tickets for this dashboard to mean anything.
+"Developer effort" shows, per person and in name order, the points of finished tickets and, separately, the review effort. Set `AI_GRADING=1` (with the `ai` profile and key) to have review comments graded daily with `config/review_rubric.yaml`; known names, links and marked code (in backticks or indented) are replaced by placeholders before anything is sent. Code or names written as ordinary text can still go through, so get approval for this too. Points must be filled in on the tickets for this dashboard to mean anything.
 
 After an update that adds tables, run `scripts/grafana_db_user.sh` again.
 
@@ -119,5 +121,6 @@ Create one Workflows webhook per channel in Teams ("Post to a channel when a web
 - **Sync errors:** run the sync command above; it prints counts and any errors. A bad PAT or organization gives a clear message.
 - **Pick-up time missing for a PR:** nobody has commented or voted on it yet.
 - **A PR or comment was not announced:** look at `SELECT * FROM hook_event ORDER BY received_at DESC LIMIT 20` in MySQL; `note` says why. No row means Azure did not send it: see the history of the service hook.
+- **An AI review says FAILED:** the reason is in Grafana under "AI note". To try again, run in MySQL: `UPDATE review_job SET state='NEW', attempts=0, started_at=NULL WHERE pr_id=<PR number>`.
 - **Teams stopped posting silently:** check the Microsoft account that created the Workflows flow is still active and in the channel.
 - **Disk filling on a small VM:** `df -h /data`, then `docker system prune -f`.

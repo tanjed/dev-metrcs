@@ -149,3 +149,8 @@ def test_a_failed_comment_is_not_sent_again_right_away():
     with pytest.raises(AzureError):
         client(lambda req: calls.append(1) or httpx.Response(503)).create_thread("P", "r", 5, "hello")
     assert len(calls) == 1  # it may have arrived; the poster looks before trying again
+
+
+def test_a_refused_write_token_is_named():
+    with pytest.raises(AzureError, match="AZURE_DEVOPS_WRITE_PAT"):
+        client(lambda req: httpx.Response(401), token_name="AZURE_DEVOPS_WRITE_PAT").create_thread("P", "r", 5, "x")

@@ -68,3 +68,9 @@ def test_forgotten_in_progress_tickets_are_counted_once_not_listed():
     g = find([pr(1)], [link(11, 1)], [ticket(10, **old), ticket(11, **old)], old_doing=[10, 11, 12])
     assert [i for i, _ in missing(g)] == [11]  # an open PR makes it current again
     assert g.old_tickets == 2  # 10 and 12
+
+
+def test_people_whose_name_contains_bot_are_not_bots():
+    from app.gaps import BOT
+    assert not [n for n in ("Greg Abbott", "Ann Talbot", "Louis Botha") if BOT.search(n)]
+    assert all(BOT.search(n) for n in ("Dependabot", "SonarQube Bot", "renovate[bot]", "MergeBot", "Build Pipeline", "Project Collection Build Service (x)"))

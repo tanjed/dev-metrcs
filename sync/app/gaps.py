@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 # = bot_author_regex in config/review_rubric.yaml
-BOT = re.compile(r"(bot|pipeline|azure-pipelines|dependabot|renovate|microsoft\.visualstudio|project collection build service)", re.I)
+# "bot" only as a word or as ...Bot, so that people called Abbott or Talbot stay people. The same text works in MySQL.
+BOT_PATTERN = "(^|[^a-z])bot([^a-z]|$)|(?-i:[a-z]Bot)([^a-z]|$)|pipeline|dependabot|renovate|microsoft.visualstudio|project collection build service"
+BOT = re.compile(BOT_PATTERN, re.I)
 
 
 @dataclass(frozen=True)

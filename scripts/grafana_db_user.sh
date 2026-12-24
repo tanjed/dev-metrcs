@@ -13,5 +13,5 @@ password="$(grep '^GRAFANA_DB_PASSWORD=' .env | cut -d= -f2- | tr -d "'\"")"
   for table in pr pr_comment pr_label work_item work_item_pr pr_ready review_request review_job review_finding comment_grade; do
     echo "GRANT SELECT ON \`${MYSQL_DATABASE:-lake}\`.\`$table\` TO 'grafana_ro'@'%';"
   done
-} | docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" 2>/dev/null'
+} | docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'
 echo "grafana_ro ready (SELECT on the dashboard tables only)"

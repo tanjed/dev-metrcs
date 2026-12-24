@@ -96,3 +96,8 @@ def test_the_token_is_not_in_the_command_or_on_disk(remote, tmp_path, monkeypatc
     c.fetch("refs/heads/feature/x", "refs/heads/main")
     assert "tok-secret" not in str(seen) and "OnRvay1zZWNyZXQ" not in str(seen)
     assert not [p for p in (tmp_path / "c4").rglob("*") if p.is_file() and b"secret" in p.read_bytes() and p.name == "config"]
+
+
+def test_an_empty_search_is_refused(co):
+    with pytest.raises(CheckoutError):
+        co.search("  ")

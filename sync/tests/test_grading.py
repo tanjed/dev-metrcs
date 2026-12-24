@@ -29,6 +29,7 @@ def comment(id, author="Karim", pr=5, body="This leaks a connection", pr_author=
 class Store:
     def __init__(self, *rows): self.rows, self.grades = list(rows), []
     def ungraded_comments(self, since, limit): return self.rows[:limit]
+    def known_names(self): return ["Karim Khan", "Tanjed Ahmed"]
     def add_grades(self, rows): self.grades += rows
 
 
@@ -79,3 +80,14 @@ def test_one_failing_pr_does_not_stop_the_others():
         return real(rows)
     g._grade = flaky
     assert g.run() == 1 and store.grades[0]["pr_id"] == 6
+
+
+def test_scrub_removes_parts_of_names_and_inline_or_indented_code():
+    names = ["Rahim Uddin", "Karim Khan", "Md Ali"]
+    assert scrub('Rahim, ask Karim Khan why `password = "x"` is here, Md\n    return SECRET\nalignment', names) == "[NAME], ask [NAME] why [CODE] is here, Md [CODE_BLOCK] alignment"
+
+
+def test_people_mentioned_but_not_in_the_thread_are_removed_too():
+    seen = []
+    grader(Store(comment(1, body="ask Tanjed")), [grade("c1")], seen).run()
+    assert "Tanjed" not in seen[0][0]
