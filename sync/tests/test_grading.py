@@ -37,7 +37,8 @@ def grader(store, answer, seen=None):
     def call(messages, info):
         if seen is not None: seen.append((str(messages), info.instructions))
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"grades": answer})])
-    return Grader(store=store, agent=build_grader(FunctionModel(call), (CONFIG / "grade_prompt.md").read_text(), RUBRIC), rubric=RUBRIC, model="m", now=lambda: NOW, log=lambda m: None)
+    agent = build_grader(FunctionModel(call), (CONFIG / "grade_prompt.md").read_text(), RUBRIC)
+    return Grader(store=store, run=lambda text, *, usage: (agent.run_sync(text, usage=usage).output, "m"), rubric=RUBRIC, now=lambda: NOW, log=lambda m: None)
 
 
 def grade(id, tier="L4", tags=("correctness",)): return {"id": id, "tier": tier, "tags": list(tags), "rationale": "Points at a leak."}
@@ -91,3 +92,13 @@ def test_people_mentioned_but_not_in_the_thread_are_removed_too():
     seen = []
     grader(Store(comment(1, body="ask Tanjed")), [grade("c1")], seen).run()
     assert "Tanjed" not in seen[0][0]
+
+
+def test_an_outage_stops_the_run_and_asks_for_another_one_soon():
+    from pydantic_ai.exceptions import ModelHTTPError
+    calls = []
+    def down(text, *, usage): calls.append(1); raise ModelHTTPError(429, "m")
+    g = Grader(store=Store(comment(1, pr=5), comment(2, pr=6)), run=down, rubric=RUBRIC, now=lambda: NOW, log=lambda m: None)
+    assert g.run() == 0 and g.interrupted and len(calls) == 1
+    ok = grader(Store(comment(1)), [grade("c1")]); ok.run()
+    assert not ok.interrupted

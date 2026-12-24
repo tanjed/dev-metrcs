@@ -3,18 +3,20 @@ import os
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote
 
-from pydantic_ai.exceptions import ModelAPIError, UsageLimitExceeded
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.usage import RunUsage
 
+from .ai_chain import Chain, is_outage, make_model
 from .ai_review import Review, build_agent, keep_valid, load_skill, review
 from .azure import Azure
 from .checkout import Checkout
 from .config import load_ai_config, load_config
 from .db import Db
-from .grading import Grader, build_grader, load_rubric
+from .grading import Grader, build_grader, grade, load_rubric
 from .store import Store
 
 TRIES = 3
@@ -22,17 +24,10 @@ RETRY, STALE, OUTAGE = timedelta(minutes=10), timedelta(hours=1), timedelta(minu
 GRADED = "comments-graded"
 
 
-def is_outage(e: Exception) -> bool:
-    """Overload, limits, a refused key or no credit: nothing is wrong with this PR, so it keeps its tries."""
-    if not isinstance(e, ModelAPIError):
-        return False
-    return getattr(e, "status_code", None) not in (400, 413, 422) or "credit" in str(e).lower()
-
-
 class ReviewWorker:
-    def __init__(self, *, azure: Callable[[], Azure], store: Store, checkout: Callable[[dict], Checkout], run: Callable[[dict, Checkout, RunUsage], Review], model: str, max_per_day: int,
+    def __init__(self, *, azure: Callable[[], Azure], store: Store, checkout: Callable[[dict], Checkout], run: Callable[..., tuple[Review, str]], max_per_day: int,
                  now: Callable[[], datetime] = lambda: datetime.now(UTC), log: Callable[[str], None] = print):
-        self._azure, self._store, self._checkout, self._run, self._model, self._max, self._now, self._log = azure, store, checkout, run, model, max_per_day, now, log
+        self._azure, self._store, self._checkout, self._run, self._max, self._now, self._log = azure, store, checkout, run, max_per_day, now, log
         self._not_before: datetime | None = None
 
     def tick(self) -> bool:
@@ -51,7 +46,7 @@ class ReviewWorker:
             self._review(pr_id, usage)
         except Exception as e:
             if is_outage(e):
-                self._log(f"the AI provider is not available ({str(e)[:300]}); PR {pr_id} waits")
+                self._log(f"no AI is available ({str(e)[:300]}); PR {pr_id} waits")
                 self._not_before = self._now() + OUTAGE
                 self._store.release_review(pr_id, f"waiting for the AI provider: {e}"[:300])
                 return True
@@ -80,11 +75,11 @@ class ReviewWorker:
             self._store.finish_review(pr_id, "SKIPPED", self._now(), note="no changes against the target branch")
             return
         pr = {"pr_id": pr_id, "title": raw.get("title"), "description": raw.get("description"), "project": raw["repository"]["project"]["name"], "repo": raw["repository"]["name"]}
-        result = self._run(pr, checkout, usage)
+        result, model = self._run(pr, checkout, usage=usage)
         findings = keep_valid(result.findings, changes)
         self._store.save_findings(pr_id, findings)
-        self._store.finish_review(pr_id, "DONE", self._now(), summary=result.summary[:4000], model=self._model, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, note=None)
-        self._log(f"AI review of PR {pr_id}: {len(findings)} findings, {len(result.findings) - len(findings)} left out")
+        self._store.finish_review(pr_id, "DONE", self._now(), summary=result.summary[:4000], model=model, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, note=None)
+        self._log(f"AI review of PR {pr_id}: {len(findings)} findings by {model}, {len(result.findings) - len(findings)} left out")
 
 
 def log(message: str) -> None:
@@ -108,13 +103,16 @@ def main() -> None:
 
     reviewer = grader = None
     if ai.review:
-        agent = build_agent(ai.model, load_skill(files / "skills/pr-reviewer/SKILL.md"), ai.effort)
-        reviewer = ReviewWorker(azure=lambda: Azure(cfg.org, cfg.pat, log=log), store=store, checkout=checkout, model=ai.model, max_per_day=ai.max_per_day, log=log,
-                                run=lambda pr, c, usage: review(agent, pr, c, max_tokens=ai.max_tokens, usage=usage))
+        skill = load_skill(files / "skills/pr-reviewer/SKILL.md")
+        agents = [(m, build_agent(make_model(m, env), skill, ai.effort)) for m in ai.models]
+        reviewer = ReviewWorker(azure=lambda: Azure(cfg.org, cfg.pat, log=log), store=store, checkout=checkout, max_per_day=ai.max_per_day, log=log,
+                                run=Chain([(m, partial(review, a, max_tokens=ai.max_tokens)) for m, a in agents], log=log))
     if ai.grading:
         rubric = load_rubric(files / "config/review_rubric.yaml")
-        grader = Grader(store=store, agent=build_grader(ai.grading_model, (files / "config/grade_prompt.md").read_text(), rubric), rubric=rubric, model=ai.grading_model, log=log)
-    log(f"AI worker started: reviews {'on' if reviewer else 'off'}, comment grading {'on with ' + ai.grading_model if grader else 'off'}")
+        prompt = (files / "config/grade_prompt.md").read_text()
+        graders = [(m, build_grader(make_model(m, env), prompt, rubric)) for m in ai.grading_models]
+        grader = Grader(store=store, run=Chain([(m, partial(grade, a)) for m, a in graders], log=log), rubric=rubric, log=log)
+    log(f"AI worker started: reviews {', then '.join(ai.models) if reviewer else 'off'}; comment grading {', then '.join(ai.grading_models) if grader else 'off'}")
     ready = False
     while True:
         busy = False
@@ -127,6 +125,8 @@ def main() -> None:
             if grader and (last is None or now - last >= timedelta(hours=20)):
                 store.set_mark(GRADED, now)
                 log(f"graded {grader.run()} review comments")
+                if grader.interrupted:
+                    store.set_mark(GRADED, now - timedelta(hours=19, minutes=30))  # go on in half an hour
             busy = bool(reviewer and reviewer.tick())
         except Exception as e:
             log(f"ERROR AI worker: {type(e).__name__}: {str(e)[:300]}")

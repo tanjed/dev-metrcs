@@ -54,8 +54,8 @@ def test_ai_settings():
     with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
         load_ai_config({"AI_REVIEW": "1"})
     on = load_ai_config({"AI_REVIEW": "1", "ANTHROPIC_API_KEY": "k"})
-    assert (on.model, on.effort, on.max_per_day, on.max_tokens) == ("anthropic:claude-opus-5-6", "high", 30, 3_000_000) and on.grading_model == on.model
-    assert load_ai_config({"AI_GRADING": "1", "AI_GRADING_MODEL": "anthropic:claude-haiku-5-5", "ANTHROPIC_API_KEY": "k"}).grading_model.endswith("haiku-5-5")
+    assert (on.models[0], on.effort, on.max_per_day, on.max_tokens) == ("anthropic:claude-opus-5-6", "high", 30, 3_000_000) and on.grading_models == on.models
+    assert load_ai_config({"AI_GRADING": "1", "AI_GRADING_MODEL": "anthropic:claude-haiku-5-5", "ANTHROPIC_API_KEY": "k"}).grading_models[0].endswith("haiku-5-5")
 
 
 @pytest.mark.parametrize("key,value", [("REVIEWERS_PER_PR", "two"), ("REVIEWERS_PER_PR", "-1"), ("REVIEWERS_PER_PR", "0"), ("COMMENT_TICKETS", "AB#12")])
@@ -64,25 +64,22 @@ def test_a_bad_number_names_its_setting(key, value):
         load_watch_config({key: value})
 
 
-def test_code_reviews_use_anthropic_only():
+def test_anthropic_comes_first_and_gemini_is_the_fallback_for_both_jobs():
     from app.config import load_ai_config
-    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-        load_ai_config({"AI_REVIEW": "1", "GROQ_API_KEY": "g"})
-    for model in ("groq:openai/gpt-oss-120b", "gpt-4", "anthropic:"):
-        with pytest.raises(ValueError, match="AI_MODEL.*anthropic"):
-            load_ai_config({"AI_REVIEW": "1", "AI_MODEL": model, "ANTHROPIC_API_KEY": "a", "GROQ_API_KEY": "g"})
+    def chains(**env):
+        c = load_ai_config({"AI_REVIEW": "1", "AI_GRADING": "1", **env})
+        return c.models, c.grading_models
+    claude, gemini = "anthropic:claude-opus-5-6", "google:gemini-3.8-flash"
+    assert chains(ANTHROPIC_API_KEY="a", GEMINI_API_KEY="g") == ((claude, gemini), (claude, gemini))
+    assert chains(ANTHROPIC_API_KEY="", GEMINI_API_KEY="g") == ((gemini,), (gemini,))
+    assert chains(ANTHROPIC_API_KEY="a") == ((claude,), (claude,))
+    assert chains(ANTHROPIC_API_KEY="a", GEMINI_API_KEY="g", AI_GRADING_MODEL="anthropic:claude-haiku-5-5", AI_FALLBACK_MODEL="google:x") == ((claude, "google:x"), ("anthropic:claude-haiku-5-5", "google:x"))
 
 
-def test_grading_falls_back_to_groq_without_an_anthropic_key():
+@pytest.mark.parametrize("env,message", [({}, "ANTHROPIC_API_KEY or GEMINI_API_KEY"), ({"AI_MODEL": "gpt-4"}, "AI_MODEL.*anthropic"), ({"AI_GRADING_MODEL": "google:x"}, "AI_GRADING_MODEL.*anthropic"),
+                                         ({"AI_FALLBACK_MODEL": "groq:x"}, "AI_FALLBACK_MODEL.*google")])
+def test_wrong_ai_settings_are_named(env, message):
     from app.config import load_ai_config
-    def grading(**env): return load_ai_config({"AI_GRADING": "1", **env}).grading_model
-    assert grading(ANTHROPIC_API_KEY="a", GROQ_API_KEY="g") == "anthropic:claude-opus-5-6"
-    assert grading(ANTHROPIC_API_KEY="", GROQ_API_KEY="g") == "groq:openai/gpt-oss-120b"
-    assert grading(AI_GRADING_MODEL="anthropic:claude-haiku-5-5", GROQ_API_KEY="g") == "groq:openai/gpt-oss-120b"
-    assert grading(AI_GRADING_MODEL="groq:openai/gpt-oss-20b", ANTHROPIC_API_KEY="a", GROQ_API_KEY="g") == "groq:openai/gpt-oss-20b"
-    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-        grading()
-    with pytest.raises(ValueError, match="GROQ_API_KEY"):
-        grading(AI_GRADING_MODEL="groq:openai/gpt-oss-20b", ANTHROPIC_API_KEY="a")
-    with pytest.raises(ValueError, match="AI_GRADING_MODEL"):
-        grading(AI_GRADING_MODEL="gpt-4", ANTHROPIC_API_KEY="a")
+    keys = {"ANTHROPIC_API_KEY": "a", "GEMINI_API_KEY": "g"} if env else {}
+    with pytest.raises(ValueError, match=message):
+        load_ai_config({"AI_REVIEW": "1", **keys, **env})

@@ -108,22 +108,3 @@ def test_request_that_reaches_anthropic(declined):
     assert (body.get("tool_choice") or {}).get("type", "auto") == "auto"
     assert "budget_tokens" not in str(body) and "temperature" not in body and body["max_tokens"] >= 16000
     assert "cache_control" in str(body)
-
-
-def test_request_that_reaches_groq_has_no_anthropic_settings():
-    import json
-
-    import httpx
-    from pydantic_ai.models.groq import GroqModel
-    from pydantic_ai.providers.groq import GroqProvider
-    seen = []
-    def answer(req):
-        seen.append(json.loads(req.content))
-        call = {"id": "1", "type": "function", "function": {"name": "final_result", "arguments": json.dumps({"summary": "ok", "findings": []})}}
-        return httpx.Response(200, json={"id": "x", "object": "chat.completion", "created": 1, "model": "openai/gpt-oss-120b", "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12},
-                                         "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {"role": "assistant", "content": None, "tool_calls": [call]}}]})
-    model = GroqModel("openai/gpt-oss-120b", provider=GroqProvider(api_key="k", http_client=httpx.AsyncClient(transport=httpx.MockTransport(answer))))
-    usage = RunUsage()
-    assert review(build_agent(model, "CRITERIA", "xhigh"), PR, FakeCheckout(), max_tokens=100_000, usage=usage).summary == "ok"
-    body = seen[0]
-    assert body["reasoning_effort"] == "high" and "fallbacks" not in body and "CRITERIA" in json.dumps(body["messages"]) and usage.input_tokens == 9

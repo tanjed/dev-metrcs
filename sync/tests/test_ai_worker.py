@@ -32,7 +32,7 @@ def worker(jobs, azure, run=None, limit=30, checkout=None):
     def default(pr, checkout, usage):
         calls.append(pr); usage.input_tokens, usage.output_tokens = 10, 2
         return Review(summary="s", findings=[Finding(**finding()), Finding(**finding(path="nope"))])
-    w = ReviewWorker(azure=lambda: azure, store=jobs, checkout=lambda raw: checkout or FakeCheckout(), run=run or default, model="m", max_per_day=limit, now=lambda: w.at, log=lambda m: None)
+    w = ReviewWorker(azure=lambda: azure, store=jobs, checkout=lambda raw: checkout or FakeCheckout(), run=lambda pr, c, *, usage: ((run or default)(pr, c, usage), "m"), max_per_day=limit, now=lambda: w.at, log=lambda m: None)
     w.at, w.calls = NOW, calls
     return w
 
@@ -85,7 +85,7 @@ def test_no_more_than_the_daily_number_of_reviews():
 def test_an_outage_at_the_provider_delays_reviews_but_loses_none(error):
     azure, jobs, down = FakeAzure(), Jobs(5), [True]
     azure.prs[5] = raw_pr(5)
-    ok = worker(jobs, azure)._run
+    ok = lambda pr, c, usage: worker(jobs, azure)._run(pr, c, usage=usage)[0]
     def run(pr, checkout, usage):
         if down[0]: raise error
         return ok(pr, checkout, usage)

@@ -141,35 +141,30 @@ def load_watch_config(env: Mapping[str, str]) -> WatchConfig:
 class AiConfig:
     review: bool
     grading: bool
-    model: str
-    grading_model: str
+    models: tuple[str, ...]  # in the order they are tried
+    grading_models: tuple[str, ...]
     effort: str
     max_per_day: int
     max_tokens: int  # per review
 
 
-AI_KEYS = {"anthropic": "ANTHROPIC_API_KEY", "groq": "GROQ_API_KEY"}
-GROQ_MODEL = "groq:openai/gpt-oss-120b"
-
-
-def _model(env: Mapping[str, str], key: str, model: str, providers: tuple[str, ...]) -> None:
-    provider, _, name = model.partition(":")
-    if provider not in providers or not name:
-        raise ValueError(f'{key} must look like {" or ".join(p + ":<model>" for p in providers)}, got "{model}"')
-    _need(env, AI_KEYS[provider])
+def _models(env: Mapping[str, str], key: str, default: str) -> tuple[str, ...]:
+    """The models to try, in order: Anthropic, then Gemini. One without a key is left out."""
+    found = []
+    for name, model, provider, secret in ((key, _get(env, key, default), "anthropic", "ANTHROPIC_API_KEY"),
+                                          ("AI_FALLBACK_MODEL", _get(env, "AI_FALLBACK_MODEL", "google:gemini-3.8-flash"), "google", "GEMINI_API_KEY")):
+        if not model.startswith(f"{provider}:") or model == f"{provider}:":
+            raise ValueError(f'{name} must look like {provider}:<model>, got "{model}"')
+        if _get(env, secret, ""):
+            found.append(model)
+    return tuple(found)
 
 
 def load_ai_config(env: Mapping[str, str]) -> AiConfig:
-    """Code reviews use Anthropic only. Grading uses Groq when there is no Anthropic key."""
-    model = _get(env, "AI_MODEL", "anthropic:claude-opus-5-6")
-    grading_model = _get(env, "AI_GRADING_MODEL", model)
-    if grading_model.startswith("anthropic:") and not _get(env, "ANTHROPIC_API_KEY", "") and _get(env, "GROQ_API_KEY", ""):
-        grading_model = GROQ_MODEL
-    cfg = AiConfig(_switch(env, "AI_REVIEW"), _switch(env, "AI_GRADING"), model, grading_model, _get(env, "AI_EFFORT", "high"),
+    main = _get(env, "AI_MODEL", "anthropic:claude-opus-5-6")
+    cfg = AiConfig(_switch(env, "AI_REVIEW"), _switch(env, "AI_GRADING"), _models(env, "AI_MODEL", main), _models(env, "AI_GRADING_MODEL", main), _get(env, "AI_EFFORT", "high"),
                    _number("AI_REVIEW_MAX_PER_DAY", _get(env, "AI_REVIEW_MAX_PER_DAY", "30")),
                    _number("AI_REVIEW_MAX_TOKENS", _get(env, "AI_REVIEW_MAX_TOKENS", "3000000")))
-    if cfg.review:
-        _model(env, "AI_MODEL", cfg.model, ("anthropic",))
-    if cfg.grading:
-        _model(env, "AI_GRADING_MODEL", cfg.grading_model, ("anthropic", "groq"))
+    if (cfg.review or cfg.grading) and not cfg.models:
+        raise ValueError("AI_REVIEW and AI_GRADING need ANTHROPIC_API_KEY or GEMINI_API_KEY")
     return cfg
