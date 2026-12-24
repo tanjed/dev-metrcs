@@ -81,8 +81,7 @@ Azure's documentation does not say whether publishing a draft sends *Pull reques
 > This sends the code of every reviewed PR to Anthropic, or to Google Gemini when Anthropic has no key, is at a limit or is down. On Gemini's free plan Google may use the code to improve its products, and people may read it. Get your company's approval first. The default model, Claude Opus 5.6, needs 30-day data retention on the Anthropic side.
 
 1. Put the team's criteria in `skills/pr-reviewer/SKILL.md` (it starts with a general list).
-2. Set `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or both, `AI_REVIEW=1`, add `ai` to `COMPOSE_PROFILES`, and run `docker compose up -d --build`. Findings appear in Grafana under "AI review findings".
-3. When you trust them, set `AI_REVIEW_POST=1` and `AZURE_DEVOPS_WRITE_PAT` (Code: Read & Write, best from a service account). Findings then go onto the PR's lines.
+2. Set `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or both, `AZURE_DEVOPS_WRITE_PAT` (Code: Read & Write, best from a service account) and `AI_REVIEW=1`, add `ai` to `COMPOSE_PROFILES`, and run `docker compose up -d --build`. Findings go onto the PR's lines and into Grafana under "AI review findings".
 
 Each PR is reviewed once; PRs that were already announced before you turned this on, and PRs from forks, are not reviewed. If no AI is available, reviews wait. Leave `GEMINI_API_KEY` empty if code must go to Anthropic only. `AI_REVIEW_MAX_PER_DAY` and `AI_REVIEW_MAX_TOKENS` limit the cost. If a Claude model declines a request, Anthropic answers with another Claude model (server-side fallback). AI comments never count as somebody's review.
 

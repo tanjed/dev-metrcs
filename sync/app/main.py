@@ -89,11 +89,9 @@ def build() -> FastAPI:
     except ValueError as e:  # the daily check must go on
         log(f"ERROR in the settings: {e}. Review requests, ticket comments and AI reviews are OFF until this is fixed.")
         watch = load_watch_config({})
-    if env.get("AI_REVIEW_POST", "0") not in ("", "0") and not watch.ai_review:
-        log("WARNING: AI_REVIEW_POST does nothing without AI_REVIEW=1")
     if watch.ai_review:
         log("AI reviews are queued; the ai-worker service does them (COMPOSE_PROFILES must contain ai)")
     jobs = [(Watcher(azure=lambda: _azure(env), store=store, sync=shared, post=post_message, cfg=lambda: load_config(env), watch=watch, log=log).tick, 5)]
-    if watch.ai_post:
+    if watch.ai_review:
         jobs.append((Poster(azure=lambda: _azure(env, watch.write_pat), store=store, log=log).tick, 15))
     return create_app(shared, Daily(sync=shared, db=db, post=post_message, cfg=load_check_config(env), log=log), jobs)

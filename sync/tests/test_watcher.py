@@ -222,7 +222,7 @@ def test_features_that_are_off_do_nothing():
 
 
 def test_ai_review_is_queued_once_even_without_a_teams_channel():
-    r = Rig({"AI_REVIEW": "1"})
+    r = Rig({"AI_REVIEW": "1", "AZURE_DEVOPS_WRITE_PAT": "w"})
     r.azure.prs[5] = raw_pr(5)
     r.event("pr", 5); r.event("pr", 5); r.tick()
     assert r.store.jobs == [5] and r.posts == [] and 5 in r.store.ready

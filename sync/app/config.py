@@ -55,7 +55,7 @@ class WatchConfig:
     reviewers: int
     away: list[str]
     ai_review: bool
-    write_pat: str = field(repr=False)  # empty = AI findings stay in our database
+    write_pat: str = field(repr=False)  # posts the AI findings on the PR
 
     @property
     def prs_on(self) -> bool:
@@ -64,10 +64,6 @@ class WatchConfig:
     @property
     def comments_on(self) -> bool:
         return bool(self.comment_webhook_url)
-
-    @property
-    def ai_post(self) -> bool:
-        return bool(self.write_pat)
 
 
 def _csv(value: str | None) -> list[str]:
@@ -128,12 +124,12 @@ def load_check_config(env: Mapping[str, str]) -> CheckConfig:
 def load_watch_config(env: Mapping[str, str]) -> WatchConfig:
     def names(key: str) -> frozenset[str]:
         return frozenset(x.lower() for x in _csv(env.get(key)))
-    review, post = _switch(env, "AI_REVIEW"), _switch(env, "AI_REVIEW_POST")
+    review = _switch(env, "AI_REVIEW")
     return WatchConfig(
         pr_webhook_url=_get(env, "TEAMS_PR_WEBHOOK_URL", ""), comment_webhook_url=_get(env, "TEAMS_COMMENT_WEBHOOK_URL", ""),
         comment_filter=CommentFilter(names("COMMENT_TYPES"), names("COMMENT_PROJECTS"), names("COMMENT_TAGS"), frozenset(_number("COMMENT_TICKETS", x.lstrip("#")) for x in _csv(env.get("COMMENT_TICKETS")))),
         reviewers=_number("REVIEWERS_PER_PR", _get(env, "REVIEWERS_PER_PR", "2")), away=_csv(env.get("REVIEWERS_AWAY")),
-        ai_review=review, write_pat=_need(env, "AZURE_DEVOPS_WRITE_PAT") if review and post else "",
+        ai_review=review, write_pat=_need(env, "AZURE_DEVOPS_WRITE_PAT") if review else "",
     )
 
 

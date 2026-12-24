@@ -51,7 +51,6 @@ services:
       COMMENT_TAGS: "${COMMENT_TAGS:-}"
       COMMENT_TICKETS: "${COMMENT_TICKETS:-}"
       AI_REVIEW: "${AI_REVIEW:-0}"
-      AI_REVIEW_POST: "${AI_REVIEW_POST:-0}"
       AZURE_DEVOPS_WRITE_PAT: "${AZURE_DEVOPS_WRITE_PAT:-}"
       MYSQL_HOST: mysql
       MYSQL_USER: "${MYSQL_USER:-merico}"

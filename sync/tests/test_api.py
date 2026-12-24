@@ -38,7 +38,7 @@ def test_background_jobs_run_on_their_own_and_stop_with_the_app():
 
 def test_the_service_starts_with_every_new_setting_empty(monkeypatch):
     from app.main import build
-    for key in ("TEAMS_PR_WEBHOOK_URL", "TEAMS_COMMENT_WEBHOOK_URL", "AI_REVIEW", "AI_REVIEW_POST", "AZURE_DEVOPS_WRITE_PAT", "REVIEWERS_PER_PR", "COMMENT_TICKETS"):
+    for key in ("TEAMS_PR_WEBHOOK_URL", "TEAMS_COMMENT_WEBHOOK_URL", "AI_REVIEW", "AZURE_DEVOPS_WRITE_PAT", "REVIEWERS_PER_PR", "COMMENT_TICKETS"):
         monkeypatch.setenv(key, "")
     assert build().title
 
@@ -57,3 +57,12 @@ def test_shutdown_waits_for_a_message_that_is_being_sent():
     with TestClient(create_app(sync=None, daily=FakeDaily(), jobs=[(slow, 60)])):
         started.wait(2)
     assert finished == [1]
+
+
+def test_turning_on_ai_reviews_also_turns_on_posting_them(monkeypatch):
+    import app.main as main
+    jobs = []
+    monkeypatch.setattr(main, "create_app", lambda sync, daily, j: jobs.extend(type(tick.__self__).__name__ for tick, _ in j))
+    monkeypatch.setenv("AI_REVIEW", "1"); monkeypatch.setenv("AZURE_DEVOPS_WRITE_PAT", "w")
+    main.build()
+    assert jobs == ["Watcher", "Poster"]

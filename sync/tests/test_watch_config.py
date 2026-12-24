@@ -5,7 +5,7 @@ from app.config import load_watch_config
 
 def test_everything_is_off_by_default():
     w = load_watch_config({"TEAMS_PR_WEBHOOK_URL": "", "AI_REVIEW": ""})
-    assert not w.prs_on and not w.comments_on and not w.ai_review and not w.ai_post
+    assert not w.prs_on and not w.comments_on and not w.ai_review
     assert w.reviewers == 2 and w.away == []
 
 
@@ -18,14 +18,13 @@ def test_settings():
 
 
 def test_ai_review_alone_also_watches_prs():
-    assert load_watch_config({"AI_REVIEW": "1"}).prs_on
+    assert load_watch_config({"AI_REVIEW": "1", "AZURE_DEVOPS_WRITE_PAT": "w"}).prs_on
 
 
-def test_posting_to_azure_needs_both_the_switch_and_a_write_token():
-    assert not load_watch_config({"AI_REVIEW": "1", "AZURE_DEVOPS_WRITE_PAT": "w"}).ai_post
-    assert load_watch_config({"AI_REVIEW": "1", "AI_REVIEW_POST": "1", "AZURE_DEVOPS_WRITE_PAT": "w"}).ai_post
+def test_ai_reviews_need_a_write_token():
+    assert load_watch_config({"AI_REVIEW": "1", "AZURE_DEVOPS_WRITE_PAT": "w"}).write_pat == "w"
     with pytest.raises(ValueError, match="AZURE_DEVOPS_WRITE_PAT"):
-        load_watch_config({"AI_REVIEW": "1", "AI_REVIEW_POST": "1"})
+        load_watch_config({"AI_REVIEW": "1"})  # a review is always posted, so it needs the token
     with pytest.raises(ValueError, match="AI_REVIEW"):
         load_watch_config({"AI_REVIEW": "maybe"})
 
