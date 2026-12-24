@@ -1,14 +1,21 @@
 # Waking the VM for the daily check (InstaBox)
 
-The VM pauses when idle, so the service's own 8 AM schedule cannot fire. An external cron (cron-job.org) wakes it and starts the check.
+An idle InstaBox VM pauses, so nothing on it runs at `CHECK_TIME`. A request to one of its public URLs wakes it. `azure-sync` looks every minute whether today's check is still due, so it then syncs and posts by itself. The wake-up call needs no API key and no command.
 
-Command to run through the InstaBox exec API (`POST /v1/machines/<id>/exec`), in the background:
+1. Find the public address of Grafana: `instabox port ls <box>`, port 3002. If it is missing: `instabox port publish <box> 3002`.
+2. On https://cron-job.org create a cronjob:
+   - **URL:** `<public address>/api/health`
+   - **Schedule:** custom, crontab expression `5,35 8,10 * * *` (08:05, 08:35, 10:05 and 10:35)
+   - **Time zone:** Asia/Dhaka, or the zone in `CHECK_TZ`
+   - **Request method:** GET, no headers
+   - Turn on the notification for failed runs.
+3. Use the test run. It must answer `200`.
 
-```bash
-nohup sh -c 'cd /data/pr-report && docker compose up -d && for i in $(seq 1 60); do docker compose exec -T azure-sync python -c "import httpx; httpx.get(\"http://127.0.0.1:8099/health\")" 2>/dev/null && break; sleep 3; done && docker compose exec -T azure-sync python -c "import httpx; print(httpx.post(\"http://127.0.0.1:8099/check?due_only=1\", timeout=1500).text)"' >> /data/pr-report/logs/daily-check.log 2>&1 </dev/null &
-```
+Good to know:
 
-- Schedule it daily at 08:05 Asia/Dhaka, just after `CHECK_TIME`. A call before that time does nothing.
-- Extra calls are harmless: `due_only=1` runs the check only if today's message has not been posted.
-- The call waits for the check to finish, which keeps the VM busy until then.
-- If the VM is always on, you don't need this.
+- The later calls are for days when the VM is locked or the first try fails. The check is posted once a day, so extra calls do no harm.
+- InstaBox Free limits how long the VM may run and then locks it for a while; no call can wake it then. If it is still locked at 10:35, the check runs the next time something wakes the VM that day.
+- Only a VM that paused itself wakes up. After `instabox suspend` or `instabox stop`, run `instabox resume` or `instabox start`.
+- Don't call more often to keep the VM awake: that uses up the run limit.
+- Keep the address out of this repository.
+- On a VM that is always on, you don't need this.

@@ -18,7 +18,7 @@ Azure DevOps ──(read-only PAT)──► azure-sync ──► MySQL ◄──
 | MySQL | `sync/app/schema.sql` | All data. |
 | Grafana | `grafana/` | "Developer effort" and "PR review report". Reads the dashboard tables only. |
 | Criteria | `skills/pr-reviewer/SKILL.md`, `config/` | What the AI reviewer looks for; what makes a good review comment. |
-| Wake-up cron | `cron/` | For a VM that sleeps when idle. Webhooks need a host that is always on. |
+| Wake-up cron | `cron/` | For a VM that sleeps when idle: cron-job.org opens a public URL, which wakes it |
 | Optional | `azure-pipelines/`, `skills/pr-analyzer/` | PR size labels; interactive deep dives. |
 
 > **Rollbacks:** production rollbacks often happen outside Git (for example AWS snapshots), so the dashboard uses **same-branch repeat PRs**, **hotfix PRs** and optional `rollback` PR labels as proxy signals.
@@ -108,7 +108,7 @@ docker compose run --rm --no-deps -v "$PWD/sync/scripts:/app/scripts:ro" -v "$PW
 ```bash
 sudo bash scripts/setup_instabox.sh      # copies the bundle to /data/pr-report and prints the next steps
 ```
-Then follow the printed steps and `cron/cron-job-org-setup.md` (or `cron/cloudflare-worker.js`) to wake the VM daily. The check runs once per day, so extra calls are harmless.
+Then follow the printed steps and `cron/cron-job-org-setup.md` to wake the VM daily. The check runs once per day, so extra calls are harmless.
 
 > Do not ping the VM every 30 minutes: InstaBox Free caps continuous runtime and adds cooldown lockouts (`409 machine_cooldown`). Let idle auto-pause sleep it between daily runs.
 

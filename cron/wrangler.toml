@@ -1,7 +1,0 @@
-name = "pr-report-daily-trigger"
-main = "cloudflare-worker.js"
-compatibility_date = "2026-12-01"
-
-[triggers]
-# 02:05 UTC daily = 08:05 AM Asia/Dhaka, just after CHECK_TIME so the check is already due
-crons = ["5 2 * * *"]
