@@ -28,7 +28,10 @@ function fakes({ failThreadsFor } = {}) {
       'System.AssignedTo': { displayName: 'Alice' }, 'System.CreatedDate': d('2026-12-01T00:00:00Z'),
       'System.ChangedDate': d('2026-12-03T00:00:00Z'), 'Microsoft.VSTS.Common.ClosedDate': d('2026-12-03T00:00:00Z') } })),
   };
-  const db = { tables: {}, upsert: async (t, rows) => { (db.tables[t] = db.tables[t] || []).push(...rows); calls.push([t, rows.length]); }, init: async () => {} };
+  const db = { tables: {}, upsert: async (t, rows) => { (db.tables[t] = db.tables[t] || []).push(...rows); calls.push([t, rows.length]); }, init: async () => {},
+    replacedFor: null, doing: [],
+    replacePrLinks: async (prIds, links) => { db.replacedFor = prIds; (db.tables.work_item_pr = db.tables.work_item_pr || []).push(...links); },
+    doingWorkItemIds: async () => db.doing };
   return { azure, db };
 }
 const cfg = () => ({ org: 'Acme', projects: ['Core'], repos: null, lookbackDays: 45, concurrency: 2, states: stateConfig({}) });
@@ -108,4 +111,71 @@ test('first response counts a reviewer vote when there is no comment; the author
   assert.equal(pr2.first_review_at.toISOString(), '2026-12-05T11:00:00.000Z');
   assert.equal(db.tables.pr_comment.some((c) => c.pr_id === 2), false); // votes are not stored as comments
   assert.equal(s.ok, true);
+});
+
+// Work item API stub: knows only `items` (id -> field overrides); anything else is omitted, as Azure does.
+const workItems = (items) => async (ids) => ids.filter((id) => items[id]).map((id) => ({ id, fields: {
+  'System.TeamProject': 'Core', 'System.State': 'Active', 'System.WorkItemType': 'Task', 'System.CreatedDate': d('2026-01-01T00:00:00Z'),
+  'System.ChangedDate': d('2026-01-02T00:00:00Z'), ...items[id] } }));
+function linkedTo99(items) {
+  const f = fakes();
+  f.azure.getPrWorkItemIds = async (p, r, prId) => (prId === 1 ? [99] : []);
+  f.azure.queryWorkItemIds = async () => [];
+  f.azure.getWorkItems = workItems(items);
+  f.cfg = { ...cfg(), ticketTypes: ['Task', 'Bug'] };
+  f.run = () => runSync({ azure: f.azure, db: f.db, cfg: f.cfg, now, log: silent });
+  return f;
+}
+
+test('linked ticket outside the lookback query is fetched and stored', async () => {
+  const f = linkedTo99({ 99: {} });
+  const s = await f.run();
+  assert.deepEqual(f.db.tables.work_item.map((r) => [r.id, r.synced_at]), [[99, now]]);
+  assert.deepEqual(s.unreadableTickets, []);
+  assert.equal(s.runAt, now);
+});
+
+test('linked Epic is not stored and not unreadable', async () => {
+  const f = linkedTo99({ 99: { 'System.WorkItemType': 'Epic' } });
+  const s = await f.run();
+  assert.deepEqual(f.db.tables.work_item || [], []);
+  assert.deepEqual(s.unreadableTickets, []);
+});
+
+test('linked ticket Azure omits is unreadable', async () => {
+  const s = await linkedTo99({}).run();
+  assert.deepEqual(s.unreadableTickets, [99]);
+  assert.equal(s.ok, true);
+});
+
+test('failed linked fetch marks tickets unreadable', async () => {
+  const f = linkedTo99({});
+  f.azure.getWorkItems = async (ids) => { if (ids.length) throw new Error('503'); return []; };
+  const s = await f.run();
+  assert.deepEqual(s.unreadableTickets, [99]);
+  assert.equal(s.ok, false);
+});
+
+test('links are replaced only for PRs that synced', async () => {
+  const { azure, db } = fakes({ failThreadsFor: 2 });
+  await runSync({ azure, db, cfg: cfg(), now, log: silent });
+  assert.deepEqual(db.replacedFor, [1]);
+});
+
+test('linked ticket from another project keeps its own project and state categories', async () => {
+  const f = linkedTo99({ 99: { 'System.TeamProject': 'Other', 'System.State': 'Cooking' } });
+  f.azure.getStateCategories = async (p) => (p === 'Other' ? { 'task|cooking': 'InProgress' } : {});
+  await f.run();
+  const [row] = f.db.tables.work_item;
+  assert.equal(row.project, 'Other');
+  assert.equal(row.state_category, 'DOING');
+  assert.match(row.url, /Acme\/Other\//);
+});
+
+test('in-progress ticket outside the lookback is refreshed; one that vanished is ignored', async () => {
+  const f = linkedTo99({ 99: {}, 70: {} });
+  f.db.doing = [70, 71];
+  const s = await f.run();
+  assert.deepEqual(f.db.tables.work_item.map((r) => r.id).sort(), [70, 99]);
+  assert.deepEqual(s.unreadableTickets, []);
 });

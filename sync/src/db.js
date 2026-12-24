@@ -56,6 +56,21 @@ function createDb(env) {
         await pool.query(upsertSql(table), [chunk]);
       }
     },
+    // Links are replaced, not added: a ticket unlinked in Azure must disappear here too.
+    async replacePrLinks(prIds, links) {
+      if (!prIds.length) return;
+      const c = await pool.getConnection();
+      try {
+        await c.beginTransaction();
+        await c.query('DELETE FROM work_item_pr WHERE pr_id IN (?)', [prIds]);
+        if (links.length) await c.query(upsertSql('work_item_pr'), [links.map((l) => TABLES.work_item_pr.cols.map((k) => l[k]))]);
+        await c.commit();
+      } catch (e) { await c.rollback(); throw e; } finally { c.release(); }
+    },
+    async doingWorkItemIds() {
+      const [rows] = await pool.query("SELECT id FROM work_item WHERE state_category = 'DOING'");
+      return rows.map((r) => r.id);
+    },
     query: (sql) => pool.query(sql), // used by scripts/integration.js
     close: () => pool.end(),
   };

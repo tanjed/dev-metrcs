@@ -12,11 +12,35 @@ async function pool(items, size, fn) {
 // One full sync. `azure` and `db` are injected so this is testable without the network or MySQL.
 async function runSync({ azure, db, cfg, now = new Date(), log = console.log }) {
   const since = new Date(now.getTime() - cfg.lookbackDays * 86400000);
-  const sum = { ok: true, prs: 0, comments: 0, workItems: 0, errors: [] };
+  const sum = { ok: true, prs: 0, comments: 0, workItems: 0, errors: [], runAt: now, unreadableTickets: [] };
   const fail = (msg) => { sum.ok = false; sum.errors.push(msg); log('ERROR ' + msg); };
 
   await db.init();
   const prLinks = []; // [{work_item_id, pr_id}]
+  const syncedPrs = [];
+  const fetched = new Set(); // work item ids Azure returned in this run
+
+  const categoryCache = {};
+  async function categoriesOf(project) {
+    if (!(project in categoryCache)) {
+      try { categoryCache[project] = azure.getStateCategories ? await azure.getStateCategories(project) : undefined; }
+      catch (e) { categoryCache[project] = undefined; log(`state categories of ${project} unavailable (${e.message}); using state-name lists`); }
+    }
+    return categoryCache[project];
+  }
+  const types = cfg.ticketTypes && cfg.ticketTypes.map((t) => t.toLowerCase());
+  async function storeWorkItems(items, defaultProject) {
+    const rows = [];
+    for (const wi of items) {
+      const f = wi.fields || {};
+      if (types && !types.includes(String(f['System.WorkItemType'] || '').toLowerCase())) continue;
+      const project = f['System.TeamProject'] || defaultProject;
+      const row = mapWorkItem(wi, project, cfg.states, await categoriesOf(project), cfg.org, cfg.dueDateField);
+      if (row) rows.push({ ...row, synced_at: now });
+    }
+    await db.upsert('work_item', rows);
+    sum.workItems += rows.length;
+  }
 
   for (const project of cfg.projects) {
     let repos;
@@ -49,24 +73,31 @@ async function runSync({ azure, db, cfg, now = new Date(), log = console.log }) 
       await db.upsert('pr', ok.map((r) => stamp(r.pr)));
       await db.upsert('pr_label', ok.flatMap((r) => r.labels));
       await db.upsert('pr_comment', ok.flatMap((r) => r.comments));
-      ok.forEach((r) => prLinks.push(...r.links));
+      ok.forEach((r) => { syncedPrs.push(r.pr.pr_id); prLinks.push(...r.links); });
       sum.prs += ok.length;
       sum.comments += ok.reduce((n, r) => n + r.comments.length, 0);
     }
 
     try {
-      let categories;
-      try { categories = azure.getStateCategories ? await azure.getStateCategories(project) : undefined; }
-      catch (e) { log(`state categories of ${project} unavailable (${e.message}); using state-name lists`); }
       const ids = await azure.queryWorkItemIds(project, since, cfg.ticketTypes);
       const items = await azure.getWorkItems(ids);
-      const rows = items.map((wi) => mapWorkItem(wi, project, cfg.states, categories, cfg.org, cfg.dueDateField)).filter(Boolean).map((r) => ({ ...r, synced_at: now }));
-      await db.upsert('work_item', rows);
-      sum.workItems += rows.length;
+      items.forEach((wi) => fetched.add(wi.id));
+      await storeWorkItems(items, project);
     } catch (e) { fail(`work items of ${project}: ${e.message}`); }
   }
 
-  await db.upsert('work_item_pr', prLinks);
+  await db.replacePrLinks(syncedPrs, prLinks);
+
+  // Tickets the lookback query did not return: linked to a PR, or still in progress in our table.
+  const linked = [...new Set(prLinks.map((l) => l.work_item_id))].filter((id) => !fetched.has(id));
+  const rest = [...new Set([...linked, ...await db.doingWorkItemIds()])].filter((id) => !fetched.has(id));
+  try {
+    const items = await azure.getWorkItems(rest);
+    await storeWorkItems(items);
+    items.forEach((wi) => fetched.add(wi.id));
+  } catch (e) { fail(`linked and in-progress tickets: ${e.message}`); }
+  sum.unreadableTickets = linked.filter((id) => !fetched.has(id));
+
   log(`sync done: ${sum.prs} PRs, ${sum.comments} comments, ${sum.workItems} work items, ${sum.errors.length} errors`);
   return sum;
 }

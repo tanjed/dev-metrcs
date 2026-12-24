@@ -1,6 +1,6 @@
 const azdev = require('azure-devops-node-api');
 const { PullRequestStatus, PullRequestTimeRangeType } = require('azure-devops-node-api/interfaces/GitInterfaces');
-
+const { WorkItemErrorPolicy } = require('azure-devops-node-api/interfaces/WorkItemTrackingInterfaces');
 const { POINT_FIELDS, DUE_DATE_FIELD } = require('./map');
 
 const WI_FIELDS = ['System.TeamProject', 'System.Id', 'System.WorkItemType', 'System.Title', 'System.State', 'System.AssignedTo', 'System.CreatedDate',
@@ -46,7 +46,9 @@ async function createAzure({ org, pat, dueDateField = DUE_DATE_FIELD }) {
 
   let fields = null; // loaded once, on the first work item request
   const workItemFields = async () => {
-    if (!fields) fields = existingFields([...new Set([...WI_FIELDS, dueDateField])], (await retry(() => wit.getFields())).map((f) => f.referenceName));
+    if (fields) return fields;
+    fields = existingFields([...new Set([...WI_FIELDS, dueDateField])], (await retry(() => wit.getFields())).map((f) => f.referenceName));
+    if (!fields.includes(dueDateField)) console.error(`WARNING: this organization has no field "${dueDateField}" (DUE_DATE_FIELD), so every ticket will look like it has no due date`);
     return fields;
   };
 
@@ -100,11 +102,12 @@ async function createAzure({ org, pat, dueDateField = DUE_DATE_FIELD }) {
       return (res.workItems || []).map((w) => w.id);
     },
 
+    // ids that are deleted or not visible to the PAT are left out of the result
     async getWorkItems(ids) {
       const out = [];
       if (!ids.length) return out;
       const wanted = await workItemFields();
-      for (let i = 0; i < ids.length; i += 200) out.push(...await retry(() => wit.getWorkItems(ids.slice(i, i + 200), wanted)));
+      for (let i = 0; i < ids.length; i += 200) out.push(...await retry(() => wit.getWorkItems(ids.slice(i, i + 200), wanted, undefined, undefined, WorkItemErrorPolicy.Omit)));
       return out.filter(Boolean);
     },
   };

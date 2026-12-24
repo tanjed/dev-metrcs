@@ -7,6 +7,7 @@ const { stateConfig } = require('../src/map');
 
 const ID = 9000000; // far above real Azure ids, removed at the end
 const iso = (d) => new Date(Date.UTC(2026, 11, d, 10, 0, 0));
+let unlinked = false;
 const azure = {
   listRepos: async () => [{ id: 'r1', name: 'itest-repo' }],
   listPullRequests: async () => [
@@ -17,10 +18,11 @@ const azure = {
     { id: 1, commentType: 1, content: 'rename please', author: { displayName: 'It Bob' }, publishedDate: iso(1) },
     { id: 2, commentType: 3, content: 'voted', author: { displayName: 'It Bob' }, publishedDate: iso(1) }] }] : []),
   countChangedFiles: async () => 4,
-  getPrWorkItemIds: async (p, r, id) => (id === ID + 1 ? [ID + 10] : []),
+  getPrWorkItemIds: async (p, r, id) => (id === ID + 1 && !unlinked ? [ID + 10] : []),
   queryWorkItemIds: async () => [ID + 10, ID + 11],
-  getWorkItems: async (ids) => ids.map((id) => ({ id, fields: { 'System.WorkItemType': 'Task', 'System.Title': 't' + id, 'System.State': id === ID + 10 ? 'Done' : 'Active',
-    'System.AssignedTo': { displayName: 'It Alice' }, 'System.CreatedDate': iso(1), 'System.ChangedDate': iso(3), 'Microsoft.VSTS.Common.ClosedDate': iso(3), 'Microsoft.VSTS.Scheduling.StoryPoints': 3 } })),
+  // only test ids: the sync also refetches real in-progress tickets, which this fake must never answer for
+  getWorkItems: async (ids) => ids.filter((id) => id >= ID).map((id) => ({ id, fields: { 'System.WorkItemType': 'Task', 'System.Title': 't' + id, 'System.State': id === ID + 10 ? 'Done' : 'Active',
+    'System.AssignedTo': { displayName: 'It Alice' }, 'System.CreatedDate': iso(1), 'System.ChangedDate': iso(3), 'Microsoft.VSTS.Common.ClosedDate': iso(3), 'Microsoft.VSTS.Scheduling.StoryPoints': 3, 'Microsoft.VSTS.Scheduling.DueDate': iso(20) } })),
 };
 
 (async () => {
@@ -40,8 +42,11 @@ const azure = {
     }
     const [pr] = await q(`SELECT status, files_changed, DATE_FORMAT(first_review_at,'%Y-%m-%d %H:%i') fr, DATE_FORMAT(merged_at,'%Y-%m-%d %H:%i') mg FROM pr WHERE pr_id=${ID + 1}`);
     assert.deepStrictEqual({ ...pr }, { status: 'MERGED', files_changed: 4, fr: '2026-12-01 10:00', mg: '2026-12-03 10:00' }, 'UTC round-trip + mapping');
-    const [wi] = await q(`SELECT state_category, DATE_FORMAT(closed_at,'%Y-%m-%d %H:%i') c, points FROM work_item WHERE id=${ID + 10}`);
-    assert.deepStrictEqual({ ...wi, points: Number(wi.points) }, { state_category: 'DONE', c: '2026-12-03 10:00', points: 3 });
+    const [wi] = await q(`SELECT state_category, DATE_FORMAT(closed_at,'%Y-%m-%d %H:%i') c, points, DATE_FORMAT(due_date,'%Y-%m-%d %H:%i') due FROM work_item WHERE id=${ID + 10}`);
+    assert.deepStrictEqual({ ...wi, points: Number(wi.points) }, { state_category: 'DONE', c: '2026-12-03 10:00', points: 3, due: '2026-12-20 10:00' });
+    unlinked = true;
+    await runSync({ azure, db, cfg, now: iso(10), log: () => {} });
+    assert.strictEqual((await q(`SELECT COUNT(*) c FROM work_item_pr WHERE pr_id=${ID + 1}`))[0].c, 0, 'a removed link disappears');
     console.log('integration OK');
   } finally {
     for (const [t, w] of [['pr_comment', `pr_id BETWEEN ${ID} AND ${ID + 9}`], ['pr_label', `pr_id BETWEEN ${ID} AND ${ID + 9}`], ['work_item_pr', `work_item_id BETWEEN ${ID} AND ${ID + 99}`], ['work_item', `project='itest'`], ['pr', `project='itest'`]]) await db.query(`DELETE FROM ${t} WHERE ${w}`);
