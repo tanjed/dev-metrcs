@@ -45,7 +45,7 @@ post_merge_rework:
 
 # Review comment quality tiers (discrete rubric - avoids fuzzy 1-10 LLM scores)
 # A changed weight also applies to comments that are already graded, at the next start of ai-worker.
-# The effort dashboard counts at most 5 points of L1 and L2 per person and PR, so many small comments never beat a real find.
+# The effort dashboard counts at most 3 points of L1 and L2 per person and PR, so many small comments never beat a real find.
 review_quality_tiers:
   L0:
     key: "L0_rubber_stamp"
