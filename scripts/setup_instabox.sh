@@ -8,14 +8,13 @@ BASE="${BASE_DIR:-/data/pr-report}"
 SCRIPT_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "==> Preparing persistent directories under $BASE"
-mkdir -p "$BASE"/{mysql,logs,config,docker,skills,n8n,sync,grafana,scripts,cron,azure-pipelines}
+mkdir -p "$BASE"/{mysql,logs,config,docker,skills,sync,grafana,scripts,cron,azure-pipelines}
 
 if [[ "$SCRIPT_SRC" != "$BASE" ]]; then
   echo "==> Copying bundle files into $BASE (existing .env is never overwritten)"
   cp -r "$SCRIPT_SRC/config/." "$BASE/config/"
   cp -r "$SCRIPT_SRC/docker/." "$BASE/docker/"
   cp -r "$SCRIPT_SRC/skills/." "$BASE/skills/"
-  cp -r "$SCRIPT_SRC/n8n/." "$BASE/n8n/"
   cp -r "$SCRIPT_SRC/grafana/." "$BASE/grafana/"
   cp "$SCRIPT_SRC/scripts/grafana_db_user.sh" "$BASE/scripts/" && chmod +x "$BASE/scripts/grafana_db_user.sh"
   cp -r "$SCRIPT_SRC/sync/." "$BASE/sync/" && rm -rf "$BASE/sync/.venv"  # azure-sync is built from this dir
