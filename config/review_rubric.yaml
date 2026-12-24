@@ -75,7 +75,7 @@ review_quality_tiers:
     key: "L4_critical"
     label: "Critical / Architecture / Security"
     criteria: "Identifies a real bug, race condition, data integrity issue, transaction flaw, performance bottleneck (e.g., N+1 query), memory leak, or security/auth gap."
-    weight: 8
+    weight: 5
     actionable: true
 
 tags:

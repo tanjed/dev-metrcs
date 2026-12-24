@@ -19,7 +19,7 @@ def test_scrub_removes_code_links_addresses_and_names():
 
 
 def test_rubric_is_read_from_the_shared_file():
-    assert RUBRIC.weights == {"L0": 0, "L1": 0.5, "L2": 1, "L3": 3, "L4": 8} and "security" in RUBRIC.tags
+    assert RUBRIC.weights == {"L0": 0, "L1": 0.5, "L2": 1, "L3": 3, "L4": 5} and "security" in RUBRIC.tags
 
 
 def comment(id, author="Karim", pr=5, body="This leaks a connection", pr_author="Rahim"):
@@ -49,7 +49,7 @@ def grade(id, tier="L4", tags=("correctness",)): return {"id": id, "tier": tier,
 def test_grades_are_stored_with_their_weight():
     store = Store(comment(1), comment(2, body="LGTM"))
     assert grader(store, [grade("c1"), grade("c2", "L0", [])]).run() == 2
-    assert [(g["comment_id"], g["tier"], g["weight"]) for g in store.grades] == [(1, "L4", 8), (2, "L0", 0)]
+    assert [(g["comment_id"], g["tier"], g["weight"]) for g in store.grades] == [(1, "L4", 5), (2, "L0", 0)]
     assert store.grades[0]["tags"] == "correctness" and store.grades[0]["graded_at"] == NOW
 
 

@@ -57,7 +57,7 @@
       "id": 2,
       "type": "table",
       "title": "Effort per developer",
-      "description": "In hand = in progress now and changed in the last 45 days. The other columns use the time range. Strong comments = suggestions with a reason or critical finds. Review effort = sum of the comment weights (critical 8, reasoned suggestion 3, question 1, nitpick 0.5), with at most 5 points per PR from questions and nitpicks; a comment that somebody rejected with a reason has no weight. Click a header to sort.",
+      "description": "In hand = in progress now and changed in the last 45 days. The other columns use the time range. Strong comments = suggestions with a reason or critical finds. Review effort = sum of the comment weights (critical 5, reasoned suggestion 3, question 1, nitpick 0.5), with at most 5 points per PR from questions and nitpicks; a comment that somebody rejected with a reason has no weight. Click a header to sort.",
       "datasource": {
         "type": "mysql",
         "uid": "pr-mysql"
