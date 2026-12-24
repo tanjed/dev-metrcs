@@ -55,6 +55,18 @@ test('poolOptions: TLS to MySQL (caching_sha2_password needs it on a cold auth c
 const { MIGRATIONS } = require('../src/db');
 test('url columns exist in the table definitions and have an idempotent migration for existing databases', () => {
   assert.ok(TABLES.pr.cols.includes('url')); assert.ok(TABLES.work_item.cols.includes('url'));
-  assert.deepEqual(MIGRATIONS.map((m) => m.table + '.' + m.column).sort(), ['pr.url', 'work_item.url']);
+  assert.deepEqual(MIGRATIONS.map((m) => m.table + '.' + m.column).sort(), ['pr.url', 'work_item.due_date', 'work_item.url']);
   for (const m of MIGRATIONS) assert.match(m.ddl, new RegExp(`ALTER TABLE ${m.table} ADD COLUMN ${m.column}\\b`));
+});
+
+test('due_date is a stored column; the due date field is configurable', () => {
+  assert.ok(TABLES.work_item.cols.includes('due_date'));
+  const base = { AZURE_DEVOPS_ORG: 'o', AZURE_DEVOPS_PAT: 'p', AZURE_DEVOPS_PROJECTS: 'A' };
+  assert.equal(loadConfig(base).dueDateField, 'Microsoft.VSTS.Scheduling.DueDate');
+  assert.equal(loadConfig({ ...base, DUE_DATE_FIELD: ' Custom.Due ' }).dueDateField, 'Custom.Due');
+});
+
+test('existingFields drops fields the organization does not have, ignoring case', () => {
+  const { existingFields } = require('../src/azure');
+  assert.deepEqual(existingFields(['A.b', 'C.d'], ['a.B']), ['A.b']);
 });

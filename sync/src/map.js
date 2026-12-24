@@ -100,7 +100,11 @@ function firstReviewAt(prAuthor, comments) {
   return best;
 }
 
-function mapWorkItem(wi, project, cfg, categories, org) {
+const SCHEDULING = 'Microsoft.VSTS.Scheduling.';
+const POINT_FIELDS = ['StoryPoints', 'Effort', 'Size'].map((f) => SCHEDULING + f); // Agile, Scrum, CMMI templates
+const DUE_DATE_FIELD = SCHEDULING + 'DueDate';
+
+function mapWorkItem(wi, project, cfg, categories, org, dueDateField = DUE_DATE_FIELD) {
   const f = wi.fields || {};
   const azCategory = categories && categories[`${String(f['System.WorkItemType'] || '').toLowerCase()}|${String(f['System.State'] || '').toLowerCase()}`];
   const category = classifyState(f['System.State'], cfg, azCategory);
@@ -110,7 +114,7 @@ function mapWorkItem(wi, project, cfg, categories, org) {
   const closed = category === 'DONE'
     ? date(f['Microsoft.VSTS.Common.ClosedDate']) || date(f['Microsoft.VSTS.Common.ResolvedDate']) || date(f['Microsoft.VSTS.Common.StateChangeDate']) || changed
     : null;
-  const points = f['Microsoft.VSTS.Scheduling.StoryPoints'];
+  const points = POINT_FIELDS.map((k) => f[k]).find((v) => v != null);
   return {
     id: wi.id, project,
     type: f['System.WorkItemType'] || null, title: f['System.Title'] || '',
@@ -119,11 +123,12 @@ function mapWorkItem(wi, project, cfg, categories, org) {
     created_at: date(f['System.CreatedDate']),
     activated_at: date(f['Microsoft.VSTS.Common.ActivatedDate']),
     closed_at: closed,
-    points: points == null ? null : points,
+    points: points === undefined ? null : points,
+    due_date: date(f[dueDateField]),
     iteration: f['System.IterationPath'] || null,
     changed_at: changed,
     url: org ? `${base(org, project)}/_workitems/edit/${wi.id}` : null,
   };
 }
 
-module.exports = { stateConfig, classifyState, mapPr, mapComments, reviewVotes, firstReviewAt, mapWorkItem };
+module.exports = { stateConfig, classifyState, mapPr, mapComments, reviewVotes, firstReviewAt, mapWorkItem, POINT_FIELDS, DUE_DATE_FIELD };

@@ -60,7 +60,7 @@ async function runSync({ azure, db, cfg, now = new Date(), log = console.log }) 
       catch (e) { log(`state categories of ${project} unavailable (${e.message}); using state-name lists`); }
       const ids = await azure.queryWorkItemIds(project, since, cfg.ticketTypes);
       const items = await azure.getWorkItems(ids);
-      const rows = items.map((wi) => mapWorkItem(wi, project, cfg.states, categories, cfg.org)).filter(Boolean).map((r) => ({ ...r, synced_at: now }));
+      const rows = items.map((wi) => mapWorkItem(wi, project, cfg.states, categories, cfg.org, cfg.dueDateField)).filter(Boolean).map((r) => ({ ...r, synced_at: now }));
       await db.upsert('work_item', rows);
       sum.workItems += rows.length;
     } catch (e) { fail(`work items of ${project}: ${e.message}`); }

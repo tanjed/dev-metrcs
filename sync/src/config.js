@@ -1,4 +1,4 @@
-const { stateConfig } = require('./map');
+const { stateConfig, DUE_DATE_FIELD } = require('./map');
 
 function loadConfig(env) {
   const need = (k) => { if (!env[k]) throw new Error(`${k} is not set`); return env[k]; };
@@ -12,6 +12,7 @@ function loadConfig(env) {
     ticketTypes: (csv(env.TICKET_TYPES).length ? csv(env.TICKET_TYPES) : ['User Story', 'Bug', 'Task', 'Product Backlog Item', 'Issue']),
     lookbackDays: Number(env.LOOKBACK_DAYS || 45),
     concurrency: Number(env.SYNC_CONCURRENCY || 4),
+    dueDateField: String(env.DUE_DATE_FIELD || '').trim() || DUE_DATE_FIELD,
     states: stateConfig(env),
   };
 }

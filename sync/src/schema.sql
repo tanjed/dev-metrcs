@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS work_item (
   activated_at DATETIME(3) NULL,
   closed_at DATETIME(3) NULL,
   points DECIMAL(8,2) NULL,
+  due_date DATETIME(3) NULL,
   iteration VARCHAR(300) NULL,
   changed_at DATETIME(3) NULL,
   url VARCHAR(600) NULL,

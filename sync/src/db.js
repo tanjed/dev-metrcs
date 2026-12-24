@@ -6,13 +6,14 @@ const TABLES = {
   pr: { key: ['pr_id'], cols: ['pr_id', 'repo', 'project', 'title', 'author', 'source_branch', 'target_branch', 'status', 'is_draft', 'created_at', 'first_review_at', 'merged_at', 'closed_at', 'files_changed', 'url', 'synced_at'] },
   pr_comment: { key: ['pr_id', 'thread_id', 'comment_id'], cols: ['pr_id', 'thread_id', 'comment_id', 'author', 'created_at', 'body'] },
   pr_label: { key: ['pr_id', 'label'], cols: ['pr_id', 'label'] },
-  work_item: { key: ['id'], cols: ['id', 'project', 'type', 'title', 'assignee', 'state', 'state_category', 'created_at', 'activated_at', 'closed_at', 'points', 'iteration', 'changed_at', 'url', 'synced_at'] },
+  work_item: { key: ['id'], cols: ['id', 'project', 'type', 'title', 'assignee', 'state', 'state_category', 'created_at', 'activated_at', 'closed_at', 'points', 'due_date', 'iteration', 'changed_at', 'url', 'synced_at'] },
   work_item_pr: { key: ['work_item_id', 'pr_id'], cols: ['work_item_id', 'pr_id'] },
 };
 
 // Columns added after the first release: CREATE TABLE IF NOT EXISTS will not add them to an existing table.
 const MIGRATIONS = [
   { table: 'pr', column: 'url', ddl: 'ALTER TABLE pr ADD COLUMN url VARCHAR(600) NULL' },
+  { table: 'work_item', column: 'due_date', ddl: 'ALTER TABLE work_item ADD COLUMN due_date DATETIME(3) NULL' },
   { table: 'work_item', column: 'url', ddl: 'ALTER TABLE work_item ADD COLUMN url VARCHAR(600) NULL' },
 ];
 

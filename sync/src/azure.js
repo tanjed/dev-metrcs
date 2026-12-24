@@ -1,9 +1,17 @@
 const azdev = require('azure-devops-node-api');
 const { PullRequestStatus, PullRequestTimeRangeType } = require('azure-devops-node-api/interfaces/GitInterfaces');
 
-const WI_FIELDS = ['System.Id', 'System.WorkItemType', 'System.Title', 'System.State', 'System.AssignedTo', 'System.CreatedDate',
+const { POINT_FIELDS, DUE_DATE_FIELD } = require('./map');
+
+const WI_FIELDS = ['System.TeamProject', 'System.Id', 'System.WorkItemType', 'System.Title', 'System.State', 'System.AssignedTo', 'System.CreatedDate',
   'System.ChangedDate', 'System.IterationPath', 'Microsoft.VSTS.Common.ActivatedDate', 'Microsoft.VSTS.Common.ClosedDate',
-  'Microsoft.VSTS.Common.ResolvedDate', 'Microsoft.VSTS.Common.StateChangeDate', 'Microsoft.VSTS.Scheduling.StoryPoints'];
+  'Microsoft.VSTS.Common.ResolvedDate', 'Microsoft.VSTS.Common.StateChangeDate', ...POINT_FIELDS];
+
+// Asking for a field the organization does not have fails the whole request.
+function existingFields(wanted, available) {
+  const have = new Set(available.map((f) => f.toLowerCase()));
+  return wanted.filter((f) => have.has(f.toLowerCase()));
+}
 
 async function retry(fn, tries = 4) {
   for (let i = 1; ; i++) {
@@ -30,11 +38,17 @@ function connectError(org, e) {
   return new Error(`cannot use Azure DevOps organization "${org}"${code}: check AZURE_DEVOPS_ORG and AZURE_DEVOPS_PAT (needs Code: Read and Work Items: Read). Details: ${e && e.message}`);
 }
 
-async function createAzure({ org, pat }) {
+async function createAzure({ org, pat, dueDateField = DUE_DATE_FIELD }) {
   const conn = new azdev.WebApi(`https://dev.azure.com/${encodeURIComponent(org)}`, azdev.getPersonalAccessTokenHandler(pat));
   let git, wit;
   try { git = await conn.getGitApi(); wit = await conn.getWorkItemTrackingApi(); } catch (e) { throw connectError(org, e); }
   const wiqlStr = (s) => String(s).replace(/'/g, "''");
+
+  let fields = null; // loaded once, on the first work item request
+  const workItemFields = async () => {
+    if (!fields) fields = existingFields([...new Set([...WI_FIELDS, dueDateField])], (await retry(() => wit.getFields())).map((f) => f.referenceName));
+    return fields;
+  };
 
   return {
     listRepos: async (project) => (await retry(() => git.getRepositories(project))).filter((r) => !r.isDisabled).map((r) => ({ id: r.id, name: r.name })),
@@ -88,10 +102,12 @@ async function createAzure({ org, pat }) {
 
     async getWorkItems(ids) {
       const out = [];
-      for (let i = 0; i < ids.length; i += 200) out.push(...await retry(() => wit.getWorkItems(ids.slice(i, i + 200), WI_FIELDS)));
+      if (!ids.length) return out;
+      const wanted = await workItemFields();
+      for (let i = 0; i < ids.length; i += 200) out.push(...await retry(() => wit.getWorkItems(ids.slice(i, i + 200), wanted)));
       return out.filter(Boolean);
     },
   };
 }
 
-module.exports = { createAzure, connectError, retry, pages };
+module.exports = { createAzure, existingFields, connectError, retry, pages };

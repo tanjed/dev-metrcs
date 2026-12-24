@@ -159,3 +159,16 @@ test('web urls: PR and ticket links are built from org/project/repo (null when o
   assert.equal(mapWorkItem(wi, 'Core Team', cfg, undefined, 'Acme').url, 'https://dev.azure.com/Acme/Core%20Team/_workitems/edit/5');
   assert.equal(mapWorkItem(wi, 'Core Team', cfg).url, null);
 });
+
+test('mapWorkItem: due date and first available points field; zero is a value', () => {
+  const S = 'Microsoft.VSTS.Scheduling.';
+  const wi = (f) => ({ id: 1, fields: { 'System.State': 'Active', 'System.WorkItemType': 'Task', 'System.ChangedDate': '2026-12-02T00:00:00Z', ...f } });
+  const m = (f, field) => mapWorkItem(wi(f), 'P', cfg, undefined, 'o', field);
+  assert.equal(m({ [S + 'DueDate']: '2026-12-30T00:00:00Z' }).due_date.toISOString(), '2026-12-30T00:00:00.000Z');
+  assert.equal(m({}).due_date, null);
+  assert.equal(m({ [S + 'TargetDate']: '2026-12-31T00:00:00Z' }, S + 'TargetDate').due_date.toISOString(), '2026-12-31T00:00:00.000Z');
+  assert.equal(m({ [S + 'Effort']: 8 }).points, 8);
+  assert.equal(m({ [S + 'Size']: 2 }).points, 2);
+  assert.equal(m({ [S + 'StoryPoints']: 0, [S + 'Effort']: 8 }).points, 0);
+  assert.equal(m({}).points, null);
+});
