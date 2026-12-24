@@ -71,6 +71,13 @@ function createDb(env) {
       const [rows] = await pool.query("SELECT id FROM work_item WHERE state_category = 'DOING'");
       return rows.map((r) => r.id);
     },
+    // Only rows refreshed by the sync that ran at `runAt`; anything older may be out of date.
+    async loadCheckData(runAt) {
+      const [prs] = await pool.query("SELECT * FROM pr WHERE status = 'OPEN' AND synced_at = ?", [runAt]);
+      const [links] = await pool.query("SELECT l.* FROM work_item_pr l JOIN pr ON pr.pr_id = l.pr_id WHERE pr.status = 'OPEN' AND pr.synced_at = ?", [runAt]);
+      const [tickets] = await pool.query('SELECT * FROM work_item WHERE synced_at = ?', [runAt]);
+      return { prs, links, tickets };
+    },
     query: (sql) => pool.query(sql), // used by scripts/integration.js
     close: () => pool.end(),
   };
