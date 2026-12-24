@@ -78,6 +78,14 @@ function createDb(env) {
       const [tickets] = await pool.query('SELECT * FROM work_item WHERE synced_at = ?', [runAt]);
       return { prs, links, tickets };
     },
+    // Last local day ('YYYY-MM-DD') a daily job finished; a string both ways, so no timezone can shift it.
+    async getJobDay(job) {
+      const [rows] = await pool.query("SELECT DATE_FORMAT(last_day, '%Y-%m-%d') AS d FROM job_run WHERE job = ?", [job]);
+      return rows.length ? rows[0].d : null;
+    },
+    async setJobDay(job, day) {
+      await pool.query('REPLACE INTO job_run (job, last_day) VALUES (?, ?)', [job, day]);
+    },
     query: (sql) => pool.query(sql), // used by scripts/integration.js
     close: () => pool.end(),
   };

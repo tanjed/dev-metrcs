@@ -15,13 +15,15 @@ morning and reports them in Teams.
 | 2 | PR ready for review: Teams message that mentions the freest developers | Azure webhook |
 | 3 | Ticket comments to Teams, filtered by type, project, task or tag | Azure webhook |
 | 4 | Review queue + AI reviewer that posts inline PR comments | same webhook as step 2 |
-| 5 | Effort view in Grafana, with AI grading of human review comments in the Node service | daily sync |
+| 5 | Effort view in Grafana, with AI grading of human review comments in the Python AI worker | daily sync |
 
 Each step gets its own design. Decisions already made for later steps:
 - **Freest** = no ticket in hand first, then fewest points in hand, never the PR author. The tickets are looked up when
   the webhook arrives, so the answer is current. "In hand" means assigned and in progress **(call)**.
 - **AI review** runs once per PR, when it becomes ready for review, and posts straight to the PR as inline comments.
   The user writes the criteria in `skills/pr-reviewer/SKILL.md`. AI comments never count as human review effort **(call)**.
+- **AI framework:** Pydantic AI (the user's choice). The AI worker of steps 4 and 5 is therefore a Python container; the
+  Node service keeps the sync, webhooks and Teams messages. Step 1 contains no AI.
 - **Points** go to the ticket's assignee, once, when the ticket is done **(call)**. Review effort is shown beside points,
   not converted into them **(call)**.
 - **Webhooks** need an always-on host with a public HTTPS address, and a project administrator to create them. Azure's

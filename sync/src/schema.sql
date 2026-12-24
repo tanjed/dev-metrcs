@@ -56,3 +56,7 @@ CREATE TABLE IF NOT EXISTS work_item_pr (
   pr_id BIGINT NOT NULL,
   PRIMARY KEY (work_item_id, pr_id)
 );
+CREATE TABLE IF NOT EXISTS job_run (
+  job VARCHAR(64) NOT NULL PRIMARY KEY,
+  last_day DATE NOT NULL
+);

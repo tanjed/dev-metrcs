@@ -30,6 +30,10 @@ services:
       DONE_STATES: "${DONE_STATES:-}"
       DOING_STATES: "${DOING_STATES:-}"
       LOOKBACK_DAYS: "${LOOKBACK_DAYS:-45}"
+      DUE_DATE_FIELD: "${DUE_DATE_FIELD:-}"
+      CHECK_TIME: "${CHECK_TIME:-08:00}"
+      CHECK_TZ: "${CHECK_TZ:-Asia/Dhaka}"
+      TEAMS_CHECK_WEBHOOK_URL: "${TEAMS_CHECK_WEBHOOK_URL:-}"
       MYSQL_HOST: mysql
       MYSQL_USER: "${MYSQL_USER:-merico}"
       MYSQL_PASSWORD: "${MYSQL_PASSWORD:-merico}"

@@ -49,12 +49,15 @@ const azure = {
     assert.deepStrictEqual(data.prs.map((p) => p.pr_id), [ID + 2], 'only open PRs refreshed by this run');
     assert.deepStrictEqual(data.tickets.map((t) => t.id).sort(), [ID + 10, ID + 11]);
     assert.deepStrictEqual(data.links, []);
+    await db.setJobDay('itest', '2026-12-09'); await db.setJobDay('itest', '2026-12-10');
+    assert.strictEqual(await db.getJobDay('itest'), '2026-12-10');
+    assert.strictEqual(await db.getJobDay('itest-none'), null);
     unlinked = true;
     await runSync({ azure, db, cfg, now: iso(10), log: () => {} });
     assert.strictEqual((await q(`SELECT COUNT(*) c FROM work_item_pr WHERE pr_id=${ID + 1}`))[0].c, 0, 'a removed link disappears');
     console.log('integration OK');
   } finally {
-    for (const [t, w] of [['pr_comment', `pr_id BETWEEN ${ID} AND ${ID + 9}`], ['pr_label', `pr_id BETWEEN ${ID} AND ${ID + 9}`], ['work_item_pr', `work_item_id BETWEEN ${ID} AND ${ID + 99}`], ['work_item', `project='itest'`], ['pr', `project='itest'`]]) await db.query(`DELETE FROM ${t} WHERE ${w}`);
+    for (const [t, w] of [['job_run', `job='itest'`], ['pr_comment', `pr_id BETWEEN ${ID} AND ${ID + 9}`], ['pr_label', `pr_id BETWEEN ${ID} AND ${ID + 9}`], ['work_item_pr', `work_item_id BETWEEN ${ID} AND ${ID + 99}`], ['work_item', `project='itest'`], ['pr', `project='itest'`]]) await db.query(`DELETE FROM ${t} WHERE ${w}`);
     await db.close();
   }
 })().catch((e) => { console.error('INTEGRATION FAIL:', e.message); process.exit(1); });

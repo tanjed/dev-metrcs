@@ -17,4 +17,13 @@ function loadConfig(env) {
   };
 }
 
-module.exports = { loadConfig };
+function loadCheckConfig(env) {
+  const get = (k, dflt) => String(env[k] || '').trim() || dflt;
+  const time = get('CHECK_TIME', '08:00');
+  const tz = get('CHECK_TZ', 'Asia/Dhaka');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error(`CHECK_TIME must look like 08:00, got "${time}"`);
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); } catch { throw new Error(`CHECK_TZ is not a known timezone: "${tz}"`); }
+  return { time, tz, webhookUrl: get('TEAMS_CHECK_WEBHOOK_URL', '') };
+}
+
+module.exports = { loadConfig, loadCheckConfig };
