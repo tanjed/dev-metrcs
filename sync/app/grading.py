@@ -16,7 +16,7 @@ from pydantic_ai.usage import UsageLimits
 
 from .ai_review import model_settings
 
-MAX_TEXT, PER_REQUEST, PER_RUN = 2000, 40, 400
+MAX_TEXT, PER_REQUEST, PER_RUN = 2000, 20, 400  # small requests: Groq's free plan takes 8,000 tokens a minute, answer included
 LOOKBACK = timedelta(days=45)
 
 
@@ -61,7 +61,7 @@ def scrub(text: str, names: Sequence[str]) -> str:
 
 
 def build_grader(model: Model | str, prompt: str, rubric: Rubric, effort: str = "low") -> Agent[None, Grades]:
-    return Agent(model, output_type=Grades, instructions=f"{prompt}\n\nRubric:\n{rubric.text}", model_settings=model_settings(model, effort, 16_000), retries=2)
+    return Agent(model, output_type=Grades, instructions=f"{prompt}\n\nRubric:\n{rubric.text}", model_settings=model_settings(model, effort, 4_000), retries=2)
 
 
 class Grader:

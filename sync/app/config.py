@@ -148,11 +148,18 @@ class AiConfig:
     max_tokens: int  # per review
 
 
+AI_KEYS = {"anthropic": "ANTHROPIC_API_KEY", "groq": "GROQ_API_KEY"}
+
+
 def load_ai_config(env: Mapping[str, str]) -> AiConfig:
     model = _get(env, "AI_MODEL", "anthropic:claude-opus-5-6")
     cfg = AiConfig(_switch(env, "AI_REVIEW"), _switch(env, "AI_GRADING"), model, _get(env, "AI_GRADING_MODEL", model), _get(env, "AI_EFFORT", "high"),
                    _number("AI_REVIEW_MAX_PER_DAY", _get(env, "AI_REVIEW_MAX_PER_DAY", "30")),
                    _number("AI_REVIEW_MAX_TOKENS", _get(env, "AI_REVIEW_MAX_TOKENS", "3000000")))
-    if cfg.review or cfg.grading:
-        _need(env, "ANTHROPIC_API_KEY")
+    for on, used in ((cfg.review, cfg.model), (cfg.grading, cfg.grading_model)):
+        if on:
+            provider, _, name = used.partition(":")
+            if provider not in AI_KEYS or not name:
+                raise ValueError(f'AI_MODEL and AI_GRADING_MODEL must look like anthropic:<model> or groq:<model>, got "{used}"')
+            _need(env, AI_KEYS[provider])
     return cfg

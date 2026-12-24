@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModelSettings
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from .checkout import Change, Checkout, CheckoutError
@@ -54,7 +55,9 @@ def load_skill(path: Path) -> str:
     return text
 
 
-def model_settings(model: Model | str, effort: str, max_tokens: int) -> AnthropicModelSettings:
+def model_settings(model: Model | str, effort: str, max_tokens: int) -> ModelSettings:
+    if (model.split(":")[0] if isinstance(model, str) else model.system) != "anthropic":
+        return ModelSettings(max_tokens=max_tokens, timeout=600, thinking=effort)
     settings = AnthropicModelSettings(max_tokens=max_tokens, timeout=600, anthropic_effort=effort, anthropic_cache=True)
     name = model if isinstance(model, str) else model.model_name
     if re.search(r"claude-(opus|sonnet|fable)-5", name):  # a declined request (code about security can trigger it) is answered by another model instead

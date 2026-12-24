@@ -62,3 +62,16 @@ def test_ai_settings():
 def test_a_bad_number_names_its_setting(key, value):
     with pytest.raises(ValueError, match=key):
         load_watch_config({key: value})
+
+
+def test_the_ai_provider_decides_which_key_is_needed():
+    from app.config import load_ai_config
+    groq = {"AI_GRADING": "1", "AI_MODEL": "groq:openai/gpt-oss-120b"}
+    with pytest.raises(ValueError, match="GROQ_API_KEY"):
+        load_ai_config({**groq, "ANTHROPIC_API_KEY": "k"})
+    assert load_ai_config({**groq, "GROQ_API_KEY": "k"}).grading_model == "groq:openai/gpt-oss-120b"
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):  # a second provider for the reviews needs its key too
+        load_ai_config({"AI_REVIEW": "1", "AI_GRADING": "1", "AI_GRADING_MODEL": "groq:openai/gpt-oss-20b", "GROQ_API_KEY": "k"})
+    assert load_ai_config({"AI_GRADING": "1", "AI_GRADING_MODEL": "groq:openai/gpt-oss-20b", "GROQ_API_KEY": "k"})
+    with pytest.raises(ValueError, match="AI_MODEL.*anthropic.*groq"):
+        load_ai_config({"AI_REVIEW": "1", "AI_MODEL": "gpt-4"})

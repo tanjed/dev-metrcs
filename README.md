@@ -6,7 +6,7 @@ Shows the effort behind each developer's work, and keeps reviews and tickets mov
                  webhooks ──► hooks ──┐
 Azure DevOps ──(read-only PAT)──► azure-sync ──► MySQL ◄── Grafana
       ▲                               │            ▲
-      └── AI findings (write PAT) ────┤            └── ai-worker ──► Anthropic
+      └── AI findings (write PAT) ────┤            └── ai-worker ──► Anthropic or Groq
                                       └──► Teams
 ```
 
@@ -78,13 +78,13 @@ Azure's documentation does not say whether publishing a draft sends *Pull reques
 
 ## AI reviewer
 
-> This sends the code of every reviewed PR to Anthropic. Get your company's approval first. The default model, Claude Opus 5.6, needs 30-day data retention on the Anthropic side.
+> This sends the code of every reviewed PR to the AI provider (Anthropic, or Groq if `AI_MODEL` says so). Get your company's approval first. The default model, Claude Opus 5.6, needs 30-day data retention on the Anthropic side.
 
 1. Put the team's criteria in `skills/pr-reviewer/SKILL.md` (it starts with a general list).
-2. Set `ANTHROPIC_API_KEY`, `AI_REVIEW=1`, add `ai` to `COMPOSE_PROFILES`, and run `docker compose up -d --build`. Findings appear in Grafana under "AI review findings".
+2. Set `ANTHROPIC_API_KEY` (or `GROQ_API_KEY` and `AI_MODEL=groq:openai/gpt-oss-120b`; the free Groq plan is too small for reviews), `AI_REVIEW=1`, add `ai` to `COMPOSE_PROFILES`, and run `docker compose up -d --build`. Findings appear in Grafana under "AI review findings".
 3. When you trust them, set `AI_REVIEW_POST=1` and `AZURE_DEVOPS_WRITE_PAT` (Code: Read & Write, best from a service account). Findings then go onto the PR's lines.
 
-Each PR is reviewed once; PRs that were already announced before you turned this on, and PRs from forks, are not reviewed. If Anthropic is unavailable, reviews wait. `AI_REVIEW_MAX_PER_DAY` and `AI_REVIEW_MAX_TOKENS` limit the cost. If the model declines a request, Anthropic answers with another Claude model (server-side fallback). AI comments never count as somebody's review.
+Each PR is reviewed once; PRs that were already announced before you turned this on, and PRs from forks, are not reviewed. If the provider is unavailable, reviews wait. `AI_REVIEW_MAX_PER_DAY` and `AI_REVIEW_MAX_TOKENS` limit the cost. If a Claude model declines a request, Anthropic answers with another Claude model (server-side fallback). AI comments never count as somebody's review.
 
 ## Effort dashboard
 
