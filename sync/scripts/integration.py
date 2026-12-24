@@ -171,6 +171,10 @@ try:
     again = [c for c in store.ungraded_comments(day(1) - timedelta(days=1), 100_000) if c["pr_id"] == ID + 1 and c["author"] == "It Bob"]
     assert [c["replies"] for c in again] == [ungraded["replies"] + 1], "a new reply can reject the comment, so it is graded again"
     assert "No, because" in [c["body"] for c in store.thread_comments(ID + 1)]
+    store.apply_weights({"L1": 0.5})
+    assert [float(r["weight"]) for r in db.query("SELECT weight FROM comment_grade WHERE pr_id >= %s", (ID,))] == [0.5]
+    db.query("UPDATE comment_grade SET rejected = 1, weight = 0 WHERE pr_id >= %s", (ID,)); store.apply_weights({"L1": 0.5})
+    assert [float(r["weight"]) for r in db.query("SELECT weight FROM comment_grade WHERE pr_id >= %s", (ID,))] == [0], "rejected stays without weight"
     print("integration OK")
 finally:
     for table, where in {**MINE, **STORE_ROWS}.items():

@@ -44,6 +44,8 @@ post_merge_rework:
     title_regex: "(?i)\\b(hotfix|prod[-_\\s]?fix|emergency[-_\\s]?fix|rollback[-_\\s]?fix|urgent[-_\\s]?fix)\\b"
 
 # Review comment quality tiers (discrete rubric - avoids fuzzy 1-10 LLM scores)
+# A changed weight also applies to comments that are already graded, at the next start of ai-worker.
+# The effort dashboard counts at most 5 points of L1 and L2 per person and PR, so many small comments never beat a real find.
 review_quality_tiers:
   L0:
     key: "L0_rubber_stamp"
@@ -55,13 +57,13 @@ review_quality_tiers:
     key: "L1_nit"
     label: "Nitpick / Style"
     criteria: "Formatting, typos, minor naming preferences, import order, or rules that a linter/formatter should enforce automatically."
-    weight: 1
+    weight: 0.5
     actionable: true
   L2:
     key: "L2_clarification"
     label: "Question or suggestion without a reason"
     criteria: "A question only (intent, requirements, a business rule, missing context), or a suggestion or requested code change that does not say why. A replacement snippet or 'we might write it like this' without a reason is L2, however useful it looks."
-    weight: 2
+    weight: 1
     actionable: false
   L3:
     key: "L3_tactical"
@@ -73,7 +75,7 @@ review_quality_tiers:
     key: "L4_critical"
     label: "Critical / Architecture / Security"
     criteria: "Identifies a real bug, race condition, data integrity issue, transaction flaw, performance bottleneck (e.g., N+1 query), memory leak, or security/auth gap."
-    weight: 5
+    weight: 8
     actionable: true
 
 tags:

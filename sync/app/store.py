@@ -175,6 +175,11 @@ class Store:
     def thread_comments(self, pr_id: int) -> list[dict]:
         return self._q("SELECT thread_id, comment_id, author, body FROM pr_comment WHERE pr_id = %s ORDER BY thread_id, comment_id", (pr_id,))
 
+    def apply_weights(self, weights: dict[str, float]) -> None:
+        """Give comments that are already graded the weights of today's rubric."""
+        for tier, weight in weights.items():
+            self._q("UPDATE comment_grade SET weight = %s WHERE tier = %s AND rejected = 0", (weight, tier))
+
     def add_grades(self, rows: Sequence[dict]) -> None:
         cols = ("pr_id", "thread_id", "comment_id", "tier", "weight", "tags", "rationale", "model", "graded_at", "rejected", "replies")
         for r in rows:

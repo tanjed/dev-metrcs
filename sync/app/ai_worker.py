@@ -119,6 +119,8 @@ def main() -> None:
         try:
             if not ready:
                 store.init()
+                if grader:
+                    store.apply_weights(rubric.weights)
                 ready = True
             now = datetime.now(UTC)
             last = store.get_mark(GRADED) if grader else None

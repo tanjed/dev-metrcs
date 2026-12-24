@@ -37,6 +37,9 @@ try:
         for i, (who, pr, tier, weight) in enumerate([("Zz Bo", 1, "L4", 5), ("Zz Bo", 1, "L0", 0), ("Zz Bo", 1, "L3", 3), ("Zz Bo", 2, "L4", 5), ("Zz Ann", 2, "L4", 5)], 1):  # the 4th is on Bo's own PR
             add("pr_comment", pr_id=ID + pr, thread_id=i, comment_id=1, author=who, created_at=day, body="b")
             add("comment_grade", pr_id=ID + pr, thread_id=i, comment_id=1, tier=tier, weight=weight, tags="", rationale="", model="m", graded_at=now)
+        for i in range(10, 30):  # twenty small comments on one PR count for 5 points, not 20
+            add("pr_comment", pr_id=ID + 1, thread_id=i, comment_id=1, author="Zz Bo", created_at=day, body="b")
+            add("comment_grade", pr_id=ID + 1, thread_id=i, comment_id=1, tier="L2", weight=1, tags="", rationale="", model="m", graded_at=now)
         add("review_job", pr_id=ID + 1, state="POSTED", created_at=day, finished_at=day)
         add("review_finding", pr_id=ID + 1, n=1, path="a.py", line=3, severity="major", title="t", body="b", thread_id=1)
         add("review_request", pr_id=ID + 1, name="Zz Bo", asked_at=day)
@@ -52,9 +55,9 @@ except Undo:
 people = {r["Developer"]: r for r in results["effort", "Effort per developer"]}
 ann, bo = people["Zz Ann"], people["Zz Bo"]
 assert (ann["Points done"], ann["Tickets done"], ann["Done without points"]) == (8, 3, 1), ann
-assert (ann["PRs reviewed"], ann["Graded"], ann["Review quality (0-5)"], ann["Review effort"]) == (1, 1, None, 5), "too few grades for a quality number"
+assert (ann["PRs reviewed"], ann["Graded"], ann["Strong comments %"], ann["Review effort"]) == (1, 1, None, 5), "too few grades for a percentage"
 assert (bo["Points in hand"], bo["Tickets in hand"], bo["Tickets done"]) == (2, 1, 0), bo
-assert (bo["PRs reviewed"], bo["Review comments"], bo["Strong comments"], float(bo["Review quality (0-5)"]), bo["Review effort"]) == (1, 3, 2, 2.7, 8), "own PR does not count"
+assert (bo["PRs reviewed"], bo["Review comments"], bo["Strong comments"], bo["Strong comments %"], bo["Review effort"]) == (1, 23, 2, 9, 13), "own PR does not count"
 assert list(people) == sorted(people, key=str), "listed by name"
 [points] = [r for r in results["effort", "Points finished"] if r["Developer"] == "Zz Ann"]
 assert (points["Bugs"], points["Tasks and stories"]) == (3, 5)
