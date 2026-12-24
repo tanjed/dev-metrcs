@@ -165,8 +165,12 @@ try:
     assert sorted(c["author"] for c in waiting) == ["Greg Abbott", "It Bob"], "no bots"
     [ungraded] = [c for c in waiting if c["author"] == "It Bob"]
     assert (ungraded["author"], ungraded["pr_author"]) == ("It Bob", "It Alice")
-    store.add_grades([{**{k: ungraded[k] for k in ("pr_id", "thread_id", "comment_id")}, "tier": "L1", "weight": 1, "tags": "style", "rationale": "r", "model": "m", "graded_at": now}])
+    store.add_grades([{**{k: ungraded[k] for k in ("pr_id", "thread_id", "comment_id")}, "tier": "L1", "weight": 1, "tags": "style", "rationale": "r", "model": "m", "graded_at": now, "rejected": 0, "replies": ungraded["replies"]}])
     assert [c["author"] for c in store.ungraded_comments(day(1) - timedelta(days=1), 100_000) if c["pr_id"] == ID + 1] == ["Greg Abbott"]
+    db.query("INSERT INTO pr_comment (pr_id, thread_id, comment_id, author, created_at, body) VALUES (%s, %s, %s, 'It Alice', %s, 'No, because')", (ID + 1, ungraded["thread_id"], ungraded["comment_id"] + 50, day(1)))
+    again = [c for c in store.ungraded_comments(day(1) - timedelta(days=1), 100_000) if c["pr_id"] == ID + 1 and c["author"] == "It Bob"]
+    assert [c["replies"] for c in again] == [ungraded["replies"] + 1], "a new reply can reject the comment, so it is graded again"
+    assert "No, because" in [c["body"] for c in store.thread_comments(ID + 1)]
     print("integration OK")
 finally:
     for table, where in {**MINE, **STORE_ROWS}.items():

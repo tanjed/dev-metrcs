@@ -23,12 +23,14 @@ def test_rubric_is_read_from_the_shared_file():
 
 
 def comment(id, author="Karim", pr=5, body="This leaks a connection", pr_author="Rahim"):
-    return {"pr_id": pr, "thread_id": 1, "comment_id": id, "author": author, "body": body, "pr_author": pr_author, "files_changed": 3, "status": "OPEN"}
+    return {"pr_id": pr, "thread_id": 1, "comment_id": id, "author": author, "body": body, "pr_author": pr_author, "files_changed": 3, "status": "OPEN", "replies": 0}
 
 
 class Store:
     def __init__(self, *rows): self.rows, self.grades = list(rows), []
     def ungraded_comments(self, since, limit): return self.rows[:limit]
+    threads = []
+    def thread_comments(self, pr_id): return self.threads
     def known_names(self): return ["Karim Khan", "Tanjed Ahmed"]
     def add_grades(self, rows): self.grades += rows
 
@@ -102,3 +104,29 @@ def test_an_outage_stops_the_run_and_asks_for_another_one_soon():
     assert g.run() == 0 and g.interrupted and len(calls) == 1
     ok = grader(Store(comment(1)), [grade("c1")]); ok.run()
     assert not ok.interrupted
+
+
+def thread(*said): return [{"thread_id": 1, "comment_id": i, "author": a, "body": b} for i, (a, b) in enumerate(said, 1)]
+
+
+def rejecting(store, seen=None): return grader(store, [{**grade("c1", "L3"), "rejected": True}], seen)
+
+
+def test_a_comment_rejected_with_a_reason_keeps_its_tier_but_has_no_weight():
+    s, seen = Store({**comment(1), "replies": 1}), []
+    s.threads = thread(("Karim", "Remove this check"), ("Rahim", "Not valid, Tanjed: the API can return null here"))
+    rejecting(s, seen).run()
+    assert (s.grades[0]["tier"], s.grades[0]["weight"], s.grades[0]["rejected"], s.grades[0]["replies"]) == ("L3", 0, 1, 1)
+    assert "PR_AUTHOR" in seen[0][0] and "the API can return null here" in seen[0][0] and "Rahim" not in seen[0][0] and "Tanjed" not in seen[0][0]
+
+
+def test_only_somebody_else_can_reject_a_comment():
+    for said in ([("Karim", "Remove this")], [("Karim", "Remove this"), ("Karim", "Never mind, wrong")], [("Rahim", "It is needed"), ("Karim", "Remove this")], [("Karim", "Remove this"), ("SonarQube Bot", "invalid")]):
+        s = Store(comment(len(said) if said[0][0] == "Rahim" else 1)); s.threads = thread(*said)
+        rejecting(s).run()
+        assert (s.grades[0]["weight"], s.grades[0]["rejected"]) == (3, 0)
+
+
+def test_the_rubric_asks_for_a_reason():
+    tiers = {l[2:4]: l for l in RUBRIC.text.splitlines() if l.startswith("- L")}
+    assert "does not say why" in tiers["L2"] and "reason" in tiers["L3"]

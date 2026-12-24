@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import pytest
 
@@ -31,10 +32,15 @@ def test_every_table_lists_its_keys_as_columns():
         assert set(t.key) <= set(t.cols)
 
 
+SCHEMA = (Path(__file__).parents[1] / "app/schema.sql").read_text()
+
+
 def test_added_columns_have_a_migration():
-    assert sorted(f"{t}.{c}" for t, c, _ in MIGRATIONS) == ["pr.url", "work_item.due_date", "work_item.url"]
+    assert sorted(f"{t}.{c}" for t, c, _ in MIGRATIONS) == ["comment_grade.rejected", "comment_grade.replies", "pr.url", "work_item.due_date", "work_item.url"]
     for table, column, ddl in MIGRATIONS:
-        assert column in TABLES[table].cols
+        assert table not in TABLES or column in TABLES[table].cols
+        created = SCHEMA.split(f"EXISTS {table} (")[1].split(");")[0]
+        assert re.search(rf"^  {column} ", created, re.M)
         assert re.search(rf"ALTER TABLE {table} ADD COLUMN {column}\b", ddl)
 
 

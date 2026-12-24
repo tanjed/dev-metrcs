@@ -9,15 +9,17 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from .ai_chain import is_outage
 from .ai_review import model_settings
+from .gaps import BOT
 
 MAX_TEXT, PER_REQUEST, PER_RUN = 2000, 20, 400
+MAX_REPLIES, MAX_REPLY = 5, 600
 LOOKBACK = timedelta(days=45)
 
 
@@ -40,6 +42,7 @@ class Grade(BaseModel):
     tier: Literal["L0", "L1", "L2", "L3", "L4"]
     tags: list[str]
     rationale: str
+    rejected: bool = Field(default=False, description="True only if somebody else's reply says that this comment is wrong or does not apply, and gives a proper reason")
 
 
 class Grades(BaseModel):
@@ -97,12 +100,22 @@ class Grader:
         alias = {n: f"REVIEWER_{i}" for i, n in enumerate(sorted({r["author"] for r in rows if r["author"]}), 1)}
         names = {n for r in rows for n in (r["author"], r["pr_author"]) if n} | set(self._store.known_names())
         by_id = {f"c{i}": r for i, r in enumerate(rows, 1)}
+        replies = self._replies(rows, names, alias)
         request = {"files_changed": rows[0]["files_changed"], "status": rows[0]["status"],
-                   "comments": [{"id": i, "reviewer": alias.get(r["author"], "REVIEWER"), "text": scrub(r["body"], names)} for i, r in by_id.items()]}
+                   "comments": [{"id": i, "reviewer": alias.get(r["author"], "REVIEWER"), "text": scrub(r["body"], names), "replies": replies[i]} for i, r in by_id.items()]}
         answer, model = self._run(json.dumps(request, ensure_ascii=False), usage=RunUsage())
         first = {}
         for g in answer.grades:
             if g.id in by_id:
                 first.setdefault(g.id, g)
-        return [{**{k: by_id[i][k] for k in ("pr_id", "thread_id", "comment_id")}, "tier": g.tier, "weight": self._rubric.weights[g.tier],
+        return [{**{k: by_id[i][k] for k in ("pr_id", "thread_id", "comment_id")}, "tier": g.tier, "weight": 0 if g.rejected and replies[i] else self._rubric.weights[g.tier],
+                 "rejected": int(g.rejected and bool(replies[i])), "replies": by_id[i]["replies"],
                  "tags": ",".join([t for t in g.tags if t in self._rubric.tags][:2]), "rationale": g.rationale[:500], "model": model, "graded_at": self._now()} for i, g in first.items()]
+
+    def _replies(self, rows: list[dict], names: Sequence[str], alias: dict[str, str]) -> dict[str, list[dict]]:
+        """What others answered after each comment."""
+        said, found = self._store.thread_comments(rows[0]["pr_id"]), {}
+        for i, r in enumerate(rows, 1):
+            later = [c for c in said if c["thread_id"] == r["thread_id"] and c["comment_id"] > r["comment_id"] and c["author"] != r["author"] and not BOT.search(c["author"] or "")]
+            found[f"c{i}"] = [{"by": "PR_AUTHOR" if c["author"] == r["pr_author"] else alias.get(c["author"], "OTHER"), "text": scrub(c["body"] or "", names)[:MAX_REPLY]} for c in later[:MAX_REPLIES]]
+        return found

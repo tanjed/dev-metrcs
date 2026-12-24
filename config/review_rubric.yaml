@@ -59,14 +59,14 @@ review_quality_tiers:
     actionable: true
   L2:
     key: "L2_clarification"
-    label: "Clarification / Question"
-    criteria: "Legitimate question on intent, requirement ambiguity, business rule confirmation, or request for missing PR description/context."
+    label: "Question or suggestion without a reason"
+    criteria: "A question only (intent, requirements, a business rule, missing context), or a suggestion or requested code change that does not say why. A replacement snippet or 'we might write it like this' without a reason is L2, however useful it looks."
     weight: 2
     actionable: false
   L3:
     key: "L3_tactical"
-    label: "Tactical / Code Quality"
-    criteria: "Concrete suggestion improving readability, modularity, error handling, edge-case coverage, observability, or missing unit/integration tests."
+    label: "Reasoned suggestion"
+    criteria: "A question, option or suggestion about the code that also gives a proper reason: what goes wrong, what gets better, or why the alternative fits (readability, structure, error handling, edge cases, tests). The reason must be in the comment's own words; do not supply it yourself."
     weight: 3
     actionable: true
   L4:

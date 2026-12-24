@@ -57,7 +57,7 @@
       "id": 2,
       "type": "table",
       "title": "Effort per developer",
-      "description": "In hand = in progress now and changed in the last 45 days. The other columns use the time range. Strong comments = code quality or critical finds. Review effort = sum of the comment weights in config/review_rubric.yaml. Click a header to sort.",
+      "description": "In hand = in progress now and changed in the last 45 days. The other columns use the time range. Strong comments = suggestions with a reason or critical finds. Review effort = sum of the comment weights in config/review_rubric.yaml; a comment that somebody rejected with a reason has no weight. Click a header to sort.",
       "datasource": {
         "type": "mysql",
         "uid": "pr-mysql"
@@ -77,7 +77,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT d.dev AS Developer, COALESCE(t.points,0) AS `Points done`, COALESCE(t.done,0) AS `Tickets done`, COALESCE(t.nopoints,0) AS `Done without points`, COALESCE(h.points,0) AS `Points in hand`, COALESCE(h.n,0) AS `Tickets in hand`, COALESCE(r.prs,0) AS `PRs reviewed`, COALESCE(r.comments,0) AS `Review comments`, COALESCE(r.graded,0) AS Graded, COALESCE(r.strong,0) AS `Strong comments`, IF(r.graded >= 3, r.quality, NULL) AS `Review quality (0-5)`, COALESCE(r.effort,0) AS `Review effort`\nFROM (SELECT dev FROM (SELECT author AS dev FROM pr UNION SELECT assignee FROM work_item UNION SELECT author FROM pr_comment) u WHERE dev IS NOT NULL AND dev <> '' AND NOT REGEXP_LIKE(dev, '(^|[^a-z])bot([^a-z]|$)|(?-i:[a-z]Bot)([^a-z]|$)|pipeline|dependabot|renovate|microsoft.visualstudio|project collection build service', 'i')) d\nLEFT JOIN (SELECT assignee, SUM(points) AS points, COUNT(*) AS done, SUM(points IS NULL) AS nopoints FROM work_item WHERE state_category='DONE' AND $__timeFilter(closed_at) GROUP BY assignee) t ON t.assignee=d.dev\nLEFT JOIN (SELECT assignee, SUM(points) AS points, COUNT(*) AS n FROM work_item WHERE state_category='DOING' AND changed_at >= UTC_TIMESTAMP() - INTERVAL 45 DAY AND synced_at >= (SELECT MAX(synced_at) FROM work_item) - INTERVAL 1 DAY GROUP BY assignee) h ON h.assignee=d.dev\nLEFT JOIN (SELECT c.author, COUNT(DISTINCT c.pr_id) AS prs, COUNT(*) AS comments, COUNT(g.tier) AS graded, SUM(g.tier IN ('L3','L4')) AS strong, ROUND(AVG(g.weight),1) AS quality, SUM(g.weight) AS effort FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id LEFT JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) GROUP BY c.author) r ON r.author=d.dev\nWHERE COALESCE(t.done,0)+COALESCE(h.n,0)+COALESCE(r.comments,0) > 0\nORDER BY d.dev",
+          "rawSql": "SELECT d.dev AS Developer, COALESCE(t.points,0) AS `Points done`, COALESCE(t.done,0) AS `Tickets done`, COALESCE(t.nopoints,0) AS `Done without points`, COALESCE(h.points,0) AS `Points in hand`, COALESCE(h.n,0) AS `Tickets in hand`, COALESCE(r.prs,0) AS `PRs reviewed`, COALESCE(r.comments,0) AS `Review comments`, COALESCE(r.graded,0) AS Graded, COALESCE(r.strong,0) AS `Strong comments`, IF(r.graded >= 3, r.quality, NULL) AS `Review quality (0-5)`, COALESCE(r.effort,0) AS `Review effort`\nFROM (SELECT dev FROM (SELECT author AS dev FROM pr UNION SELECT assignee FROM work_item UNION SELECT author FROM pr_comment) u WHERE dev IS NOT NULL AND dev <> '' AND NOT REGEXP_LIKE(dev, '(^|[^a-z])bot([^a-z]|$)|(?-i:[a-z]Bot)([^a-z]|$)|pipeline|dependabot|renovate|microsoft.visualstudio|project collection build service', 'i')) d\nLEFT JOIN (SELECT assignee, SUM(points) AS points, COUNT(*) AS done, SUM(points IS NULL) AS nopoints FROM work_item WHERE state_category='DONE' AND $__timeFilter(closed_at) GROUP BY assignee) t ON t.assignee=d.dev\nLEFT JOIN (SELECT assignee, SUM(points) AS points, COUNT(*) AS n FROM work_item WHERE state_category='DOING' AND changed_at >= UTC_TIMESTAMP() - INTERVAL 45 DAY AND synced_at >= (SELECT MAX(synced_at) FROM work_item) - INTERVAL 1 DAY GROUP BY assignee) h ON h.assignee=d.dev\nLEFT JOIN (SELECT c.author, COUNT(DISTINCT c.pr_id) AS prs, COUNT(*) AS comments, COUNT(g.tier) AS graded, SUM(g.tier IN ('L3','L4') AND NOT g.rejected) AS strong, ROUND(AVG(IF(g.rejected,NULL,g.weight)),1) AS quality, SUM(g.weight) AS effort FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id LEFT JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) GROUP BY c.author) r ON r.author=d.dev\nWHERE COALESCE(t.done,0)+COALESCE(h.n,0)+COALESCE(r.comments,0) > 0\nORDER BY d.dev",
           "refId": "A"
         }
       ],
@@ -211,7 +211,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT c.author AS Developer, SUM(g.tier='L4') AS `Critical find`, SUM(g.tier='L3') AS `Code quality`, SUM(g.tier='L2') AS `Question`, SUM(g.tier='L1') AS `Nitpick`, SUM(g.tier='L0') AS `No content` FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) GROUP BY c.author ORDER BY c.author",
+          "rawSql": "SELECT c.author AS Developer, SUM(g.tier='L4' AND NOT g.rejected) AS `Critical find`, SUM(g.tier='L3' AND NOT g.rejected) AS `Suggestion with reason`, SUM(g.tier='L2' AND NOT g.rejected) AS `Question or no reason`, SUM(g.tier='L1' AND NOT g.rejected) AS `Nitpick`, SUM(g.tier='L0' AND NOT g.rejected) AS `No content`, SUM(g.rejected) AS `Rejected with reason` FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) GROUP BY c.author ORDER BY c.author",
           "refId": "A"
         }
       ],
@@ -243,7 +243,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Code quality"
+              "options": "Suggestion with reason"
             },
             "properties": [
               {
@@ -258,7 +258,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Question"
+              "options": "Question or no reason"
             },
             "properties": [
               {
@@ -591,7 +591,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT c.pr_id AS PR, c.author AS Reviewer, LEFT(c.body,500) AS Comment, g.tier AS Tier, g.tags AS Tags, g.rationale AS Why, c.created_at AS Written, rp.url AS url FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) ORDER BY c.created_at DESC LIMIT 500",
+          "rawSql": "SELECT c.pr_id AS PR, c.author AS Reviewer, LEFT(c.body,500) AS Comment, g.tier AS Tier, g.weight AS Weight, IF(g.rejected,'yes','') AS Rejected, g.tags AS Tags, g.rationale AS Why, c.created_at AS Written, rp.url AS url FROM pr_comment c JOIN pr rp ON rp.pr_id=c.pr_id JOIN comment_grade g ON g.pr_id=c.pr_id AND g.thread_id=c.thread_id AND g.comment_id=c.comment_id WHERE c.author <> COALESCE(rp.author,'') AND $__timeFilter(c.created_at) ORDER BY c.created_at DESC LIMIT 500",
           "refId": "A"
         }
       ],

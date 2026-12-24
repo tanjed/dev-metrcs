@@ -164,13 +164,18 @@ class Store:
 
     # --- grades ---
     def ungraded_comments(self, since: datetime, limit: int) -> list[dict]:
-        """Comments people left on somebody else's PR."""
-        return self._q("SELECT c.*, p.author AS pr_author, p.files_changed, p.status FROM pr_comment c JOIN pr p ON p.pr_id = c.pr_id "
+        """Comments people left on somebody else's PR: not graded yet, or answered since. `replies` counts later answers from others."""
+        replies = ("(SELECT COUNT(*) FROM pr_comment o WHERE o.pr_id = c.pr_id AND o.thread_id = c.thread_id AND o.comment_id > c.comment_id "
+                   "AND LOWER(o.author) <> LOWER(c.author) AND NOT REGEXP_LIKE(o.author, %s, 'i'))")
+        return self._q(f"SELECT c.*, p.author AS pr_author, p.files_changed, p.status, {replies} AS replies FROM pr_comment c JOIN pr p ON p.pr_id = c.pr_id "
                        "LEFT JOIN comment_grade g ON g.pr_id = c.pr_id AND g.thread_id = c.thread_id AND g.comment_id = c.comment_id "
-                       "WHERE g.pr_id IS NULL AND c.created_at >= %s AND LOWER(c.author) <> LOWER(COALESCE(p.author, '')) "
-                       "AND NOT REGEXP_LIKE(c.author, %s, 'i') ORDER BY c.created_at LIMIT %s", (since, BOT_PATTERN, limit))
+                       f"WHERE (g.pr_id IS NULL OR {replies} > g.replies) AND c.created_at >= %s AND LOWER(c.author) <> LOWER(COALESCE(p.author, '')) "
+                       "AND NOT REGEXP_LIKE(c.author, %s, 'i') ORDER BY c.created_at LIMIT %s", (BOT_PATTERN, BOT_PATTERN, since, BOT_PATTERN, limit))
+
+    def thread_comments(self, pr_id: int) -> list[dict]:
+        return self._q("SELECT thread_id, comment_id, author, body FROM pr_comment WHERE pr_id = %s ORDER BY thread_id, comment_id", (pr_id,))
 
     def add_grades(self, rows: Sequence[dict]) -> None:
-        cols = ("pr_id", "thread_id", "comment_id", "tier", "weight", "tags", "rationale", "model", "graded_at")
+        cols = ("pr_id", "thread_id", "comment_id", "tier", "weight", "tags", "rationale", "model", "graded_at", "rejected", "replies")
         for r in rows:
             self._q(f"REPLACE INTO comment_grade ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})", [r[c] for c in cols])

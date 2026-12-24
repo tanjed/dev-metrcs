@@ -147,5 +147,7 @@ CREATE TABLE IF NOT EXISTS comment_grade (
   rationale VARCHAR(500) NOT NULL,
   model VARCHAR(100) NOT NULL,
   graded_at DATETIME(3) NOT NULL,
+  rejected TINYINT(1) NOT NULL DEFAULT 0,
+  replies INT NOT NULL DEFAULT 0,
   PRIMARY KEY (pr_id, thread_id, comment_id)
 );

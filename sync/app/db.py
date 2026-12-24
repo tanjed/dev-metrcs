@@ -34,6 +34,8 @@ MIGRATIONS = [
     ("pr", "url", "ALTER TABLE pr ADD COLUMN url VARCHAR(600) NULL"),
     ("work_item", "due_date", "ALTER TABLE work_item ADD COLUMN due_date DATETIME(3) NULL"),
     ("work_item", "url", "ALTER TABLE work_item ADD COLUMN url VARCHAR(600) NULL"),
+    ("comment_grade", "rejected", "ALTER TABLE comment_grade ADD COLUMN rejected TINYINT(1) NOT NULL DEFAULT 0"),
+    ("comment_grade", "replies", "ALTER TABLE comment_grade ADD COLUMN replies INT NOT NULL DEFAULT 0"),
 ]
 
 
